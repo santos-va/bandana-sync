@@ -1,5 +1,6 @@
 # Project index
 
+- [Start here for the next duplex audio session](docs/wiki/duplex-handoff.md)
 - [Agent rules](AGENTS.md)
 - [Current state](STATE.md)
 - [Product overview](README.md)
