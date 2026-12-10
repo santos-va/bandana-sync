@@ -17,8 +17,11 @@ button:focus-visible{outline:2px solid #aeeaff}.channels button{position:relativ
 .ribbon{height:4px;border-radius:4px;background:#69717d;overflow:hidden}.ribbon>div{height:100%;background:#ff8049;transform:scaleX(0);transition:transform 55ms linear}
 #clipboard{gap:4px;flex-wrap:wrap}#clip-status:empty{display:none}#clipboard button{opacity:1}#clipboard img{width:16px;height:16px}
 @media(prefers-reduced-motion:reduce){.ribbon>div{transition:none}}
+#send-out{touch-action:manipulation;position:relative}#send-out::after{content:'';position:absolute;bottom:6px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--dot,transparent)}
+#send-out[data-result=initial]{--dot:#bd92ff}#send-out[data-result=sent]{--dot:#62d99b}#send-out[data-result=pulled]{--dot:#ffda69}
+#clip-status.quiet{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style>
-<main><header><h1>Bandana Sync</h1><div class="channels"><button id="mic" aria-label="Мікрофон" title="Мікрофон" disabled><img src="/icons/mic.svg" alt="" width="20" height="20"></button><button id="speaker" aria-label="Динамік" title="Динамік" disabled><img src="/icons/volume-2.svg" alt="" width="20" height="20"></button><section id="clipboard" hidden><button id="copy-in" aria-label="Скопіювати отриманий текст" title="Скопіювати отриманий текст" hidden><img src="/icons/copy.svg" alt="" width="20" height="20"></button><button id="send-out" aria-label="Надіслати буфер на комп’ютер" title="Надіслати буфер на комп’ютер"><img src="/icons/clipboard.svg" alt="" width="20" height="20"></button></section></div></header>
+<main><header><h1>Bandana Sync</h1><div class="channels"><button id="mic" aria-label="Мікрофон" title="Мікрофон" disabled><img src="/icons/mic.svg" alt="" width="20" height="20"></button><button id="speaker" aria-label="Динамік" title="Динамік" disabled><img src="/icons/volume-2.svg" alt="" width="20" height="20"></button><section id="clipboard" hidden><button id="send-out" aria-label="Буфер: один дотик — на комп’ютер, два — з комп’ютера" title="Буфер: один дотик — на комп’ютер, два — з комп’ютера"><img src="/icons/clipboard.svg" alt="" width="20" height="20"></button></section></div></header>
 <button id="action" aria-label="Підключити мікрофон і динамік" title="Підключити мікрофон і динамік" hidden><img src="/icons/smartphone.svg" alt=""><img src="/icons/arrow-right.svg" alt=""><img src="/icons/monitor.svg" alt=""></button>
 <p role="status" id="status">Відскануйте QR-код</p>
 <div class="tracks"><div class="direction" aria-label="З пристрою на комп’ютер"><img src="/icons/smartphone.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/monitor.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="level"></div></div><div class="direction" aria-label="З комп’ютера на пристрій"><img src="/icons/monitor.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/smartphone.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="pc-level"></div></div></div>
@@ -57,8 +60,7 @@ button.onclick = () => {
     const message = JSON.parse(data);
     if ('pcLevel' in message) paintLevel(pcMeter, message.pcLevel, 187, 265);
     if (message.speaker === 'on' && output) speakerButton.setAttribute('aria-pressed','true');
-    if (typeof message.clipText === 'string') { receivedText = message.clipText; copyReceived(); }
-    if (message.clipStatus) clipStatus.textContent = ({accepted:'Скопійовано', denied:'Відхилено', empty:'Буфер порожній', invalid:'Потрібен текст до 32 КіБ'})[message.clipStatus] || '';
+    if (message.clipStatus || typeof message.clipText === "string") receiveClip(message);
     if (message.audio) audioReply(message.audio);
     if (message.confirm) {
       resetTimer(121000);

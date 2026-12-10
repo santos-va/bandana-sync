@@ -16,7 +16,7 @@ function releaseContext() {
 }
 function updateAudioRoute() {
   if (!navigator.audioSession) return;
-  const type = capture?.stream ? 'play-and-record' : capture ? 'auto' : output ? 'playback' : 'auto';
+  const type = capture && (!capture.stream || !output) ? 'play-and-record' : output ? 'playback' : 'auto';
   try {
     if (navigator.audioSession.type !== type) navigator.audioSession.type = type;
   } catch { /* Routing remains under the OS when session hints are unavailable. */ }

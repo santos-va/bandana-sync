@@ -130,6 +130,9 @@ class Pairing:
             self.code = f"{secrets.randbelow(1000000):06d}"
             ws.send_text(json.dumps({"confirm": self.code}))
             self.changed()
+        elif self.phase == "connected" and self.clip_allowed and type(msg.get("clipRead")) is int:
+            if self.on_connected and 0 < msg["clipRead"] <= 2147483647:
+                self.on_connected(self, requested=msg["clipRead"])
         elif self.phase == "connected" and self.clip_allowed and "clipText" in msg:
             text = msg["clipText"]
             try:

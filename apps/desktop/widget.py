@@ -174,7 +174,7 @@ class Desktop(Gtk.Application):
         self.app_choice = Gtk.ComboBoxText.new_with_entry()
         self.app_choice.set_tooltip_text("Програма для обміну звуком")
         self.app_choice.get_accessible().set_name("Програма для обміну звуком")
-        self.share_clip = Gtk.CheckButton.new_with_label("Обмін текстом буфера при підключенні")
+        self.share_clip = Gtk.CheckButton.new_with_label("Обмін буфером під час сеансу")
         self.options.add(self.app_choice)
         self.options.add(self.share_clip)
         self.app_choice.show()
@@ -223,12 +223,13 @@ class Desktop(Gtk.Application):
     def clipboard(self):
         return Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 
-    def share_text(self, link):
+    def share_text(self, link, requested=False):
         def read(clipboard, text, data):
             if self.pairing is link and link.phase == "connected" and link.clip_allowed:
                 msg = {"clipStatus": "empty"}
                 if text:
                     msg = {"clipText": text} if len(text.encode()) <= 32768 else {"clipStatus": "invalid"}
+                msg["clipRead"] = requested
                 link.peer.send_text(json.dumps(msg))
         self.clipboard().request_text(read, None)
 

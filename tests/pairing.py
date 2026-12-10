@@ -55,7 +55,7 @@ def scan(app):
     return zxingcpp.read_barcode(Image.open(io.BytesIO(raw))).text
 
 
-SYNTHETIC_MIC = """navigator.mediaDevices.getUserMedia = async () => {
+SYNTHETIC_MIC = """window.testDevices = navigator.mediaDevices; testDevices.getUserMedia = async () => {
             const ctx = capture.context, tone = ctx.createOscillator();
             tone.frequency.value = 600;
             const gain = ctx.createGain(); gain.gain.value = 0.1;
@@ -76,9 +76,10 @@ def request(url, cert, grant=False):
     assert script(view, "document.querySelector('#action')?.hidden") == "false"
     script(view, """Object.defineProperty(navigator,'clipboard',{value:{
         writeText: async t => { window.savedClip=t; },
+        write: async items => { window.savedClip=await (await items[0].getType("text/plain")).text(); },
         readText: async () => 'synthetic mobile text'
     }}); true""")
-    script(view, SYNTHETIC_MIC if grant else """navigator.mediaDevices.getUserMedia = async () => {
+    script(view, SYNTHETIC_MIC if grant else """window.testDevices = navigator.mediaDevices; testDevices.getUserMedia = async () => {
         throw new DOMException('Denied', 'NotAllowedError');
     }; true""")
     script(view, "document.querySelector('#action').click(); true")
@@ -141,6 +142,7 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: app.state_label.get_accessible().get_name() == "Підключено", "desktop RTT")
         until(lambda: "Підключено" in mobile(first), "phone RTT")
         until(lambda: script(first,"window.savedClip") == "synthetic desktop text", "initial clip")
+        assert script(first,"sendButton.dataset.result") == "initial"
         script(first,"sendButton.click(); true")
         until(lambda: app.clip_dialog is not None, "mobile-to-desktop paste approval")
         app.clip_dialog.response(widget.Gtk.ResponseType.CANCEL)
@@ -151,6 +153,11 @@ with tempfile.TemporaryDirectory() as work:
         app.clip_dialog.response(widget.Gtk.ResponseType.OK)
         until(lambda: script(first,"clipStatus.textContent") == "Скопійовано","paste accepted")
         assert test_clip.text == "synthetic mobile text"
+        assert script(first, "sendButton.dataset.result") == "sent"
+        test_clip.text = "fresh host text"
+        script(first, "sendButton.click(); sendButton.click(); true")
+        until(lambda: script(first, "sendButton.dataset.result") == "pulled", "double tap receives fresh text")
+        assert script(first, "window.savedClip") == "fresh host text" and app.clip_dialog is None
         assert app.pairing.rtt >= 0
         # Inspect the real worklet and binary socket output with a silent playback double.
         output = root / "pcm"
