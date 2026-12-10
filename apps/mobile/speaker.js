@@ -4,6 +4,13 @@ const speakerState = document.querySelector('#speaker-state');
 const pcMeter = document.querySelector('#pc-level');
 let output = null, playAt = 0, speakerAllowed = false;
 
+function updateAudioRoute() {
+  if (!navigator.audioSession) return;
+  const type = capture?.stream ? 'play-and-record' : output ? 'playback' : 'auto';
+  try {
+    if (navigator.audioSession.type !== type) navigator.audioSession.type = type;
+  } catch { /* Routing remains under the OS when session hints are unavailable. */ }
+}
 function paintLevel(element, level, lowHue, highHue) {
   const value = Math.max(0, Math.min(1, Number(level) || 0));
   element.style.transform = 'scaleX(' + value + ')';
@@ -13,12 +20,13 @@ function stopSpeaker(label, notify = true) {
   if (output) {
     output.close().catch(() => {});
     output = null;
+    updateAudioRoute();
     if (notify && socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({speaker:'off'}));
   }
   playAt = 0;
   speakerButton.setAttribute('aria-pressed','false');
-  speakerButton.textContent = 'Увімкнути динамік';
+  speakerButton.title = 'Увімкнути динамік'; speakerButton.setAttribute('aria-label', speakerButton.title);
   speakerState.textContent = label;
 }
 function enableSpeaker(enabled) {
@@ -36,12 +44,13 @@ speakerButton.onclick = async () => {
   try {
     ctx = new AudioContext();
     output = ctx;
+    updateAudioRoute();
     await ctx.resume();
     if (output !== ctx) return;
     if (ctx.state !== 'running') throw new Error();
-    speakerButton.textContent = 'Вимкнути динамік';
+    speakerButton.title = 'Вимкнути динамік'; speakerButton.setAttribute('aria-label', speakerButton.title);
     speakerButton.setAttribute('aria-pressed','true');
-    speakerState.textContent = 'Очікування звуку ChatGPT';
+    speakerState.textContent = '';
     socket.send(JSON.stringify({speaker:'on'}));
   } catch {
     if (output === ctx || !ctx) stopSpeaker('Не вдалося ввімкнути динамік');
@@ -64,7 +73,4 @@ function receiveSound(data) {
   source.start(playAt);
   playAt += buffer.duration;
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && output) stopSpeaker('Динамік вимкнено');
-});
 window.addEventListener('pagehide', () => stopSpeaker('', false));

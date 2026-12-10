@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = ("apps/desktop/widget.py", "apps/desktop/pairing.py", "apps/desktop/audio_routes.py", "apps/mobile/pair.html",
-         "apps/mobile/speaker.js", "apps/mobile/voice.js", "apps/mobile/voice-worklet.js",
+         "apps/mobile/clipboard.js", "apps/mobile/speaker.js", "apps/mobile/voice.js", "apps/mobile/voice-worklet.js",
          "packages/widget/mic.svg", "packages/core/initial-state.json")
 
 
@@ -17,7 +17,9 @@ def build(output):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         app = root / "usr/share/bandana-sync"
-        for name in FILES:
+        icon_files = [str(file.relative_to(ROOT)) for file in (ROOT / "packages/widget/icons").iterdir()
+                      if file.suffix == ".svg" or file.name == "LICENSE"]
+        for name in (*FILES, *icon_files):
             target = app / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
@@ -37,7 +39,7 @@ def build(output):
         control = root / "DEBIAN/control"
         control.parent.mkdir()
         (control.parent / "conffiles").write_text("/etc/xdg/autostart/bandana-sync.desktop\n")
-        control.write_text("Package: bandana-sync\nVersion: 0.1.0~dev5\nArchitecture: all\n"
+        control.write_text("Package: bandana-sync\nVersion: 0.1.0~dev6\nArchitecture: all\n"
                            "Maintainer: Bandana Sync contributors <noreply@github.com>\n"
                            "Depends: pipewire-bin, gir1.2-soup-3.0, glib-networking, python3-qrcode, python3-pil, python3-gi, gir1.2-gtk-3.0, librsvg2-common, "
                            "gir1.2-ayatanaappindicator3-0.1\n"

@@ -29,7 +29,7 @@ app.register(None)
 assert app.window is None and "gi.repository.WebKit2" not in sys.modules
 app.activate()
 try:
-    assert app.state_label.get_text() == "Без з’єднання"
+    assert app.state_label.get_accessible().get_name() == "Без з’єднання"
     assert "gi.repository.WebKit2" not in sys.modules
     assert app.get_accels_for_action("app.quit") == ["<Primary>q"] or (
         "<Control>q" in app.get_accels_for_action("app.quit"))

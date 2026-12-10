@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 import time
 
-from audio_routes import AudioRoutes, MIC_PROPS, amplitude
+from audio_routes import APP, AudioRoutes, MIC_PROPS, amplitude
 
 import gi
 gi.require_version("Soup", "3.0")
@@ -29,8 +29,14 @@ class Pairing:
             raise ValueError("Invalid port")
         self.origin = f"https://{address}:{port}"
         self.assets = {"/": ("text/html; charset=utf-8", PAGE.read_bytes())}
-        for name in ("voice.js", "voice-worklet.js", "speaker.js"):
+        for name in ("voice.js", "voice-worklet.js", "speaker.js", "clipboard.js"):
             self.assets["/" + name] = ("text/javascript", PAGE.with_name(name).read_bytes())
+        icons = PAGE.parents[2] / "packages/widget/icons"
+        for svg in icons.glob("*.svg"):
+            self.assets["/icons/" + svg.name] = ("image/svg+xml", svg.read_bytes())
+        self.app_name = config.get("audio_app") or APP
+        self.clip_requested = self.clip_allowed = False
+        self.on_connected = self.on_clip = None
         self.routes = None
         self.return_allowed = self.listening = False
         self.in_flight = 0
@@ -64,7 +70,7 @@ class Pairing:
         for name, value in {
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'; script-src 'self' 'unsafe-inline'; "
             "style-src 'unsafe-inline'; connect-src " + self.origin.replace("https:", "wss:") +
             "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         }.items():
@@ -118,11 +124,22 @@ class Pairing:
             self.token = ""
             self.voice_allowed = msg.get("voice") == "pcm16.v1"
             self.return_allowed = msg.get("speaker") == "app-pcm.v1"
+            self.clip_requested = msg.get("clip") == "text.v1"
             self.peer = ws
             self.phase = "pending"
             self.code = f"{secrets.randbelow(1000000):06d}"
             ws.send_text(json.dumps({"confirm": self.code}))
             self.changed()
+        elif self.phase == "connected" and self.clip_allowed and "clipText" in msg:
+            text = msg["clipText"]
+            try:
+                valid = isinstance(text, str) and text and "\x00" not in text and len(text.encode()) <= 32768
+            except UnicodeError:
+                valid = False
+            if valid and self.on_clip:
+                self.on_clip(self, text)
+            else:
+                ws.send_text(json.dumps({"clipStatus": "invalid"}))
         elif self.phase == "connected" and self.return_allowed and "speaker" in msg:
             if msg["speaker"] in ("on", "off"):
                 self.listening = msg["speaker"] == "on"
@@ -138,11 +155,16 @@ class Pairing:
         elif self.phase in ("connecting", "connected") and self.challenge and msg.get("echo") == self.challenge:
             self.rtt = round((self.clock() - self.sent) * 1000)
             self.challenge = None
+            first = self.phase != "connected"
             self.phase = "connected"
             if self.return_allowed and not self.routes:
-                self.routes = AudioRoutes(self.pc_packet, lambda: self.player.pid if self.player else None)
+                self.routes = AudioRoutes(self.pc_packet, lambda: self.player.pid if self.player else None, self.app_name)
                 self.routes.refresh()
-            ws.send_text(json.dumps({"connected": True, "ms": self.rtt, "voice": self.voice_allowed, "speakerCap": self.return_allowed}))
+            ws.send_text(json.dumps({"connected": True, "ms": self.rtt, "voice": self.voice_allowed, "speakerCap": self.return_allowed, "clipCap": self.clip_allowed}))
+            if first and self.clip_allowed:
+                self.peer.set_max_incoming_payload_size(200000)
+                if self.on_connected:
+                    self.on_connected(self)
             self.changed()
 
     def update_meters(self, force=False):
@@ -180,7 +202,7 @@ class Pairing:
             self.stop_audio("error")
             return
         self.audio_seen = self.clock()
-        self.peer.set_max_incoming_payload_size(4096)
+        self.peer.set_max_incoming_payload_size(200000 if self.clip_allowed else 4096)
         self.peer.send_text('{"audio":"ready"}')
         self.changed()
 
@@ -234,8 +256,6 @@ class Pairing:
         if self.player:
             if self.player.poll() is not None:
                 self.stop_audio("error")
-            elif now - self.audio_seen >= 60:
-                self.stop_audio("idle")
         for ws, start in list(self.clients.items()):
             if ws != self.peer and now - start >= 5 and ws.get_state() == Soup.WebsocketState.OPEN:
                 ws.close(1008, "timeout")

@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -38,6 +39,11 @@ levelbar block { min-height: 5px; min-width: 0; border: 0; }
 #card #state { font-size: 16px; font-weight: bold; }
 #card #detail { color: #bec4cc; font-size: 14px; }
 """
+
+
+def glyph(name):
+    file = PACKAGES / "widget/icons" / (name + ".svg")
+    return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(file), 17, 17, True))
 
 
 def status_card():
@@ -82,6 +88,7 @@ class Desktop(Gtk.Application):
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.add_main_option("background", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              "Start in the notification area", None)
+        self.clip_dialog = None
         self.pairing = None
         self.indicator = None
         self.window = None
@@ -118,6 +125,8 @@ class Desktop(Gtk.Application):
         return 0
 
     def hide_window(self):
+        if self.clip_dialog:
+            self.clip_dialog.response(Gtk.ResponseType.CANCEL)
         if self.window:
             self.window.destroy()
             self.window = self.state_label = self.pin = None
@@ -142,10 +151,13 @@ class Desktop(Gtk.Application):
         self.meters = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.meters.set_no_show_all(True)
         self.bars = []
-        for name, label in [("phone-level", "Мікрофон iPhone → комп’ютер"),
-                            ("computer-level", "Звук ChatGPT → iPhone")]:
+        for name, label in [("phone-level", "Мікрофон пристрою → комп’ютер"),
+                            ("computer-level", "Звук програми → пристрій")]:
             row = Gtk.Box(spacing=8)
-            row.pack_start(Gtk.Label(label=label, xalign=0), False, False, 0)
+            devices = ("smartphone", "monitor") if name == "phone-level" else ("monitor", "smartphone")
+            for symbol in (devices[0], "arrow-right", devices[1]):
+                row.pack_start(glyph(symbol), False, False, 0)
+            row.set_tooltip_text(label)
             bar = Gtk.LevelBar.new_for_interval(0, 1)
             bar.set_name(name)
             bar.add_offset_value("high", .5)
@@ -156,17 +168,38 @@ class Desktop(Gtk.Application):
             self.bars.append(bar)
             row.show_all()
         card.pack_start(self.meters, False, False, 0)
+        self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.options.set_no_show_all(True)
+        self.app_choice = Gtk.ComboBoxText.new_with_entry()
+        self.app_choice.set_tooltip_text("Програма для обміну звуком")
+        self.app_choice.get_accessible().set_name("Програма для обміну звуком")
+        self.share_clip = Gtk.CheckButton.new_with_label("Обмін текстом буфера при підключенні")
+        self.options.add(self.app_choice)
+        self.options.add(self.share_clip)
+        self.app_choice.show()
+        self.share_clip.show()
+        card.pack_start(self.options, False, False, 0)
         self.actions = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
         card.pack_start(self.actions, False, False, 0)
         controls = Gtk.ButtonBox(spacing=8, border_width=6)
         card.pack_end(controls, False, False, 0)
         self.pin = Gtk.ToggleButton.new_with_mnemonic("_Поверх вікон")
+        self.pin.set_label("")
+        self.pin.set_always_show_image(True)
+        self.pin.set_image(glyph("anchor"))
+        self.pin.set_tooltip_text("Поверх вікон")
+        self.pin.get_accessible().set_name("Поверх вікон")
         self.pin.set_sensitive("X11" in type(Gdk.Display.get_default()).__name__)
         if not self.pin.get_sensitive():
             self.pin.set_tooltip_text("Для закріплення потрібен X11 або XWayland")
         self.pin.connect("toggled", lambda button: self.window.set_keep_above(button.get_active()))
         controls.add(self.pin)
         close = Gtk.Button.new_with_mnemonic("_Закрити")
+        close.set_label("")
+        close.set_always_show_image(True)
+        close.set_image(glyph("x"))
+        close.set_tooltip_text("Закрити")
+        close.get_accessible().set_name("Закрити")
         close.connect("clicked", lambda *_: self.window.close())
         controls.add(close)
         self.window.show_all()
@@ -180,6 +213,8 @@ class Desktop(Gtk.Application):
             config_dir = Path(GLib.get_user_config_dir()) / "bandana-sync"
             config = json.loads((config_dir / "pairing.json").read_text())
             self.pairing = Pairing(config, self.render_pairing)
+            self.pairing.on_connected = self.share_text
+            self.pairing.on_clip = self.offer_text
             image = qrcode.QRCode(box_size=4, border=4)
             image.add_data(self.pairing.origin + "/#" + self.pairing.token)
             output = io.BytesIO()
@@ -194,23 +229,57 @@ class Desktop(Gtk.Application):
                 self.pairing.stop("revoked")
             self.detail.set_text("QR недоступний. Перевірте налаштування HTTPS, адресу мережі та доступність порту.")
 
+    def clipboard(self):
+        return Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+
+    def share_text(self, link):
+        def read(clipboard, text, data):
+            if self.pairing is link and link.phase == "connected" and link.clip_allowed:
+                msg = {"clipStatus": "empty"}
+                if text:
+                    msg = {"clipText": text} if len(text.encode()) <= 32768 else {"clipStatus": "invalid"}
+                link.peer.send_text(json.dumps(msg))
+        self.clipboard().request_text(read, None)
+
+    def offer_text(self, link, text):
+        if self.clip_dialog:
+            return
+        self.activate()
+        dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
+                                   text="Замінити текст буфера комп’ютера?")
+        dialog.add_button("Відхилити", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Прийняти", Gtk.ResponseType.OK)
+        self.clip_dialog = dialog
+        def respond(_, answer):
+            self.clip_dialog = None
+            dialog.destroy()
+            if self.pairing is link and link.phase == "connected":
+                accepted = answer == Gtk.ResponseType.OK
+                if accepted:
+                    self.clipboard().set_text(text, -1)
+                link.peer.send_text(json.dumps({"clipStatus": "accepted" if accepted else "denied"}))
+        dialog.connect("response", respond)
+        dialog.show_all()
+
     def render_pairing(self):
         link = self.pairing
         phase = link.phase if link else "idle"
+        if phase != "connected" and self.clip_dialog:
+            self.clip_dialog.destroy()
+            self.clip_dialog = None
         if not self.window:
             if phase == "pending":
                 self.activate()
             return
+        self.options.set_visible(phase == "pending")
         self.meters.set_visible(phase == "connected")
         if phase == "connected":
+            self.bars[0].set_opacity(1 if link.player else .45)
+            self.bars[1].set_opacity(1 if link.listening or link.pc_level else .45)
             for bar, value in zip(self.bars, (link.mic_level, link.pc_level)):
                 bar.set_value(value)
-            connection = f"Телефон на зв’язку · {link.rtt} мс"
-            if link.player:
-                connection += " · Мікрофон увімкнено"
-            if link.listening:
-                connection += " · Динамік увімкнено"
-        if phase == "connected" and self.state_label.get_text() == "Підключено":
+            connection = f"{link.rtt} мс"
+        if phase == "connected" and self.state_label.get_accessible().get_name() == "Підключено":
             self.detail.set_text(connection)
             return
         for child in self.actions.get_children():
@@ -219,6 +288,13 @@ class Desktop(Gtk.Application):
         def action(label, callback):
             button = Gtk.Button.new_with_label(label)
             button.connect("clicked", lambda *_: callback())
+            symbols = {"Показати QR-код": "link", "Від’єднати": "x", "Скасувати": "x"}
+            if label in symbols:
+                button.set_always_show_image(True)
+                button.set_image(glyph(symbols[label]))
+                button.set_label("")
+                button.set_tooltip_text(label)
+                button.get_accessible().set_name(label)
             self.actions.add(button)
 
         if phase == "invite":
@@ -228,14 +304,33 @@ class Desktop(Gtk.Application):
             self.art.clear()
         if phase in ("invite", "pending", "connecting", "connected"):
             if phase == "invite":
-                title, detail = "Запрошення", "QR діє 2 хвилини. Відкрийте його камерою iPhone у тій самій мережі."
+                title, detail = "Запрошення", "QR діє 2 хвилини. Відскануйте камерою."
             elif phase == "pending":
                 title, detail = "Підтвердити підключення?", f"Звірте код {link.code} з кодом на телефоні."
+                self.app_choice.remove_all()
+                self.app_choice.append_text(link.app_name)
+                try:
+                    graph = json.loads(subprocess.check_output(["pw-dump"], timeout=1))
+                    names = {node.get("info", {}).get("props", {}).get("application.process.binary")
+                             for node in graph if node["type"].endswith(":Node") and
+                             node.get("info", {}).get("props", {}).get("media.class") in
+                             ("Stream/Input/Audio", "Stream/Output/Audio")}
+                    for name in sorted(n for n in names if n and n != link.app_name):
+                        self.app_choice.append_text(name)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+                self.app_choice.set_active(0)
+                self.share_clip.set_visible(link.clip_requested)
+                self.share_clip.set_active(link.clip_requested)
                 if link.voice_allowed:
-                    detail += " Дозволити вхід із мікрофона iPhone?"
+                    detail += " Дозволити вхід із мікрофона пристрою?"
                 if link.return_allowed:
-                    detail += " Дозволити індикатор і передачу звуку ChatGPT на телефон?"
-                action("Підтвердити", link.approve)
+                    detail += " Дозволити індикатор і передачу звуку вибраної програми на пристрій?"
+                def approve():
+                    link.app_name = self.app_choice.get_child().get_text().strip() or link.app_name
+                    link.clip_allowed = link.clip_requested and self.share_clip.get_active()
+                    link.approve()
+                action("Підтвердити", approve)
             elif phase == "connecting":
                 title, detail = "З’єднання…", "Очікування відповіді телефону."
             else:
@@ -246,9 +341,10 @@ class Desktop(Gtk.Application):
             title = "Без з’єднання"
             detail = {"expired": "Час запрошення минув.", "denied": "Запит відхилено.",
                       "disconnected": "Телефон від’єднався.", "revoked": "Сеанс завершено."}.get(
-                          phase, "Підключіть iPhone через ту саму Wi-Fi мережу.")
+                          phase, "")
             action("Показати QR-код", self.start_pairing)
-        self.state_label.set_text(title)
+        self.state_label.set_markup('<span foreground="#67db99">●</span>' if phase == "connected" else ('<span foreground="#a1a7ae">○</span>' if phase == "idle" else GLib.markup_escape_text(title)))
+        self.state_label.get_accessible().set_name(title)
         self.detail.set_text(detail)
         self.actions.show_all()
 

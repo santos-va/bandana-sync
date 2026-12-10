@@ -44,7 +44,7 @@ def script(view, code):
 
 
 def tap(app, text):
-    next(b for b in app.actions.get_children() if b.get_label() == text).clicked()
+    next(b for b in app.actions.get_children() if (b.get_label() == text or b.get_accessible().get_name() == text)).clicked()
 
 
 def scan(app):
@@ -63,12 +63,16 @@ def request(url, cert):
     view.load_uri(url)
     until(lambda: not view.is_loading(), "TLS onboarding page")
     assert script(view, "document.querySelector('#action')?.hidden") == "false"
+    script(view, """Object.defineProperty(navigator,'clipboard',{value:{
+        writeText: async t => { window.savedClip=t; },
+        readText: async () => 'synthetic mobile text'
+    }}); true""")
     script(view, "document.querySelector('#action').click(); true")
     return view
 
 
 def mobile(view):
-    return script(view, "document.getElementById('status').textContent")
+    return script(view, "statusLine.getAttribute('aria-label') || statusLine.textContent")
 
 
 with tempfile.TemporaryDirectory() as work:
@@ -90,6 +94,15 @@ with tempfile.TemporaryDirectory() as work:
     cert = Gio.TlsCertificate.new_from_file(str(certfile))
     app = widget.Desktop()
     app.set_application_id(None)
+    # No test reads or writes the workstation clipboard.
+    class TestClipboard:
+        text = "synthetic desktop text"
+        def request_text(self, callback, user_data):
+            callback(self, self.text, user_data)
+        def set_text(self, text, length):
+            self.text = text
+    test_clip = TestClipboard()
+    app.clipboard = lambda: test_clip
     app.register(None)
     app.activate()
     try:
@@ -106,12 +119,24 @@ with tempfile.TemporaryDirectory() as work:
         first = request(url, cert)
         until(lambda: app.pairing.phase == "pending", "request")
         assert app.pairing.code in mobile(first)
+        assert script(first, "audioConfirm.open") == "false"
         replay = request(url, cert)
         until(lambda: "новий QR" in mobile(replay), "single-use invitation")
         assert app.pairing.phase == "pending"
         tap(app, "Підтвердити")
-        until(lambda: app.state_label.get_text() == "Підключено", "desktop RTT")
+        until(lambda: app.state_label.get_accessible().get_name() == "Підключено", "desktop RTT")
         until(lambda: "Підключено" in mobile(first), "phone RTT")
+        until(lambda: script(first,"window.savedClip") == "synthetic desktop text", "initial clip")
+        script(first,"sendButton.click(); true")
+        until(lambda: app.clip_dialog is not None, "mobile-to-desktop paste approval")
+        app.clip_dialog.response(widget.Gtk.ResponseType.CANCEL)
+        until(lambda: script(first,"clipStatus.textContent") == "Відхилено","paste declined")
+        assert test_clip.text == "synthetic desktop text"
+        script(first, "sendButton.click(); true")
+        until(lambda: app.clip_dialog is not None, "second paste offer")
+        app.clip_dialog.response(widget.Gtk.ResponseType.OK)
+        until(lambda: script(first,"clipStatus.textContent") == "Скопійовано","paste accepted")
+        assert test_clip.text == "synthetic mobile text"
         assert app.pairing.rtt >= 0
         # Inspect the real worklet and binary socket output with a silent playback double.
         output = root / "pcm"
@@ -119,11 +144,16 @@ with tempfile.TemporaryDirectory() as work:
         player.write_text("#!/bin/sh\nexec cat > " + str(output) + "\n")
         player.chmod(0o755)
         os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+        assert script(first, "audioConfirm.open") == "true"
         script(first, """navigator.mediaDevices.getUserMedia = async () => {
             throw new DOMException('Denied', 'NotAllowedError');
-        }; mic.click(); true""")
+        }; document.querySelector('#talk').click(); true""")
         until(lambda: "не надав" in script(first, "voiceState.textContent"), "permission denied")
         assert app.pairing.player is None
+        until(lambda: app.pairing.listening, "speaker starts despite denied microphone")
+        script(first, "speakerButton.click(); true")
+        until(lambda: not app.pairing.listening, "manual speaker off")
+        assert script(first, "audioConfirm.open") == "false"
         script(first, """navigator.mediaDevices.getUserMedia = async () => {
             const ctx = capture.context, tone = ctx.createOscillator();
             tone.frequency.value = 600;
@@ -157,9 +187,12 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: app.pairing.player is not None, "second audio start")
         app.pairing.audio_seen -= 61
         app.pairing.tick()
-        until(lambda: script(first, "testTrack.readyState") == "ended", "idle cutoff")
+        assert app.pairing.player is not None
+        assert script(first, "testTrack.readyState") == "live"
+        script(first, "mic.click(); true")
+        until(lambda: app.pairing.player is None, "explicit stop after silence")
         print("PASS denied capture, synthetic Web Audio -> worklet -> WSS -> playback stdin,"
-              " real meter, manual stop and 60 s host cutoff")
+              " real meter, manual stop and persistence through silence")
         tap(app, "Від’єднати")
         until(lambda: "відкликано" in mobile(first), "revoked")
 

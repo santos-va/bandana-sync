@@ -21,7 +21,8 @@ def amplitude(data):
 
 
 class AudioRoutes:
-    def __init__(self, packet, mic_pid):
+    def __init__(self, packet, mic_pid, app=APP):
+        self.app = app
         self.packet = packet
         self.mic_pid = mic_pid
         self.closed = False
@@ -61,7 +62,7 @@ class AudioRoutes:
 
         # Select a playback stream, never the default sink, a microphone, or a monitor.
         streams = [str(p["object.serial"]) for p in nodes.values()
-                   if owner(p, "application.process.binary") == APP
+                   if owner(p, "application.process.binary") == self.app
                    and p.get("media.class") == "Stream/Output/Audio"]
         serial = self.serial if self.serial in streams else next(iter(streams), None)
         if serial != self.serial or (self.recorder and self.recorder.poll() is not None):
@@ -92,7 +93,7 @@ class AudioRoutes:
                 del self.targets[node]
         if source:
             for node, p in nodes.items():
-                if (node not in self.targets and owner(p, "application.process.binary") == APP
+                if (node not in self.targets and owner(p, "application.process.binary") == self.app
                         and p.get("media.class") == "Stream/Input/Audio"):
                     if self.set_target(node, {"type": "Spa:Id", "value": source}):
                         self.targets[node] = (p["object.serial"], source, current.get(node))

@@ -7,16 +7,16 @@ function stopVoice(label, notify = true) {
   const active = capture;
   capture = null;
   if (active) {
-    clearInterval(active.timeout);
     active.stream?.getTracks().forEach(track => track.stop());
     active.node?.disconnect();
     active.context.close().catch(() => {});
+    updateAudioRoute();
     if (notify && active.requested && socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({audio:'stop'}));
   }
   meter.style.transform = 'scaleX(0)';
   mic.setAttribute('aria-pressed','false');
-  mic.textContent = 'Увімкнути мікрофон';
+  mic.title = 'Увімкнути мікрофон'; mic.setAttribute('aria-label', mic.title);
   voiceState.textContent = label;
 }
 function enableVoice(enabled) {
@@ -27,7 +27,7 @@ function enableVoice(enabled) {
 function audioReply(reply) {
   if (reply === 'ready' && capture) {
     capture.ready = true;
-    voiceState.textContent = 'Мікрофон увімкнено · голос на комп’ютер';
+    voiceState.textContent = '';
   } else if (reply === 'error' || reply === 'idle') {
     stopVoice(reply === 'idle' ? 'Пауза після 60 с тиші' : 'Вхід мікрофона на комп’ютері недоступний', false);
   }
@@ -41,20 +41,17 @@ mic.onclick = async () => {
     capture = active;
     const resumed = active.context.resume();
     resumed.catch(() => {});
-    mic.textContent = 'Зупинити мікрофон';
+    mic.title = 'Зупинити мікрофон'; mic.setAttribute('aria-label', mic.title);
     voiceState.textContent = 'Очікування дозволу Safari…';
     const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true}});
     if (capture !== active) { stream.getTracks().forEach(t => t.stop()); return; }
     active.stream = stream;
+    updateAudioRoute();
     mic.setAttribute('aria-pressed','true');
     voiceState.textContent = 'Мікрофон увімкнено · підготовка звуку';
     stream.getAudioTracks()[0].onended = () => {
       if (capture === active) stopVoice('Мікрофон від’єднано');
     };
-    let lastVoice = performance.now();
-    active.timeout = setInterval(() => {
-      if (performance.now() - lastVoice >= 60000) stopVoice('Пауза після 60 с тиші');
-    }, 500);
     await resumed;
     await active.context.audioWorklet.addModule('/voice-worklet.js');
     if (capture !== active) return;
@@ -66,7 +63,6 @@ mic.onclick = async () => {
       if (capture !== active) return;
       paintLevel(meter, Math.sqrt(data.rms) * 2.8, 145, 28);
       if (data.pcm && active.ready && socket.readyState === WebSocket.OPEN) {
-        lastVoice = performance.now();
         if (socket.bufferedAmount < 16384) socket.send(data.pcm);
       }
     };
@@ -77,7 +73,4 @@ mic.onclick = async () => {
       ? 'Safari не надав доступ до мікрофона' : 'Не вдалося запустити мікрофон');
   }
 };
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && capture) stopVoice('Мікрофон вимкнено');
-});
 window.addEventListener('pagehide', () => stopVoice('', false));
