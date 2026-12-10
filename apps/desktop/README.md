@@ -1,10 +1,10 @@
 # Linux desktop widget
 
-The dark panel, angled blue accent and microphone orb follow the preserved HTML prototype. The static orb represents an inactive microphone. The view imports the shared core's idle state. Pairing is unavailable in this build.
+Bandana Sync opens a native GTK card with the original dark panel, blue accent and microphone orb. The static orb and status label show the disconnected state. Pairing is unavailable in this build.
 
 ## Run and build
 
-On a graphical Linux desktop with Python 3, PyGObject, GTK 3 and WebKit2GTK 4.1 introspection:
+On a graphical Linux desktop with Python 3, PyGObject, GTK 3 and SVG image loading:
 
 ```sh
 /usr/bin/python3 apps/desktop/widget.py
@@ -13,17 +13,21 @@ dpkg-deb -x /tmp/bandana-sync.deb /tmp/bandana-preview
 /tmp/bandana-preview/usr/bin/bandana-sync
 ```
 
-The dpkg-deb builder packages an explicit file list plus a command and desktop menu entry. The tray uses gir1.2-ayatanaappindicator3-0.1 and a compatible desktop panel. Source launches without that typelib still have window controls. Closing exits the application. Reopening starts disconnected. Keyboard controls include native button mnemonics and Ctrl+Q. GNOME uses XWayland for optional always-on-top when DISPLAY is available. Set GDK_BACKEND=wayland for native Wayland, where the pin control is disabled.
+The menu launcher opens the window. Installing the Debian package supplies an XDG autostart entry that runs bandana-sync --background at graphical login. A compatible status panel and the Ayatana indicator typelib provide the tray menu. Starting in the background without the typelib opens the window so controls remain accessible. Starting from the menu presents the existing instance.
+
+Choose Show or Hide in the tray to open the card or release its window. Close and Ctrl+Q exit until the next launch. GNOME uses XWayland for optional always-on-top when DISPLAY is available. The pin control is disabled on native Wayland.
+
+To turn off future login startup, disable Bandana Sync in your desktop startup settings or create a same-named entry under the user's XDG configuration directory, autostart/bandana-sync.desktop, with Hidden=true. Re-enable it in startup settings or remove the disable override to inherit the packaged default.
 
 ## Module contracts
 
-- widget.py owns the window, tray, native actions and ephemeral WebKit context. Its in-process URI handler serves four named, read-only assets with explicit MIME types. The view restricts navigation, denies permission requests and has no network transport. A failed page load changes the window title. A module failure leaves the unavailable-state label visible.
-- packages/widget holds portable HTML, CSS visual tokens and a view module reading initialState from packages/core/session.mjs. A future adapter can host the same view.
-- The core's transition(state, event, now) computes session state without platform I/O. Invalid events return the existing state. The caller supplies expiration events. Pending approval expires at the invitation deadline. An approved request still needs transport readiness. Authentication, per-device capabilities and routing belong to subsequent milestones.
-- build.py takes an output path and requires dpkg-deb. It stages files in a temporary directory, propagates build failures and creates no autostart entries or installation scripts.
+- widget.py owns the GTK application, indicator, window and keyboard actions. Login startup initializes the tray only. Opening the card loads the shared local initial state and artwork. An unreadable or invalid state file displays an unavailable label. GTK redraws on demand. The desktop runtime has no browser engine, polling loop, transport or capture API.
+- packages/core/initial-state.json supplies the initial session data to both the Linux card and session.mjs. The portable reducer's transition(state, event, now) computes state without platform I/O. Invalid events return the existing state. The caller supplies expiration events. Pending approval expires at the invitation deadline. An approved request still needs transport readiness.
+- packages/widget holds the portable browser view, styles and shared SVG. The browser imports the core reducer's initial state. The desktop shares its data and artwork and uses native window controls. Authentication, per-device capabilities and routing belong to subsequent milestones.
+- build.py takes an output path and requires dpkg-deb. It packages an explicit runtime file list, launcher and XDG entries and propagates build failures. The system-wide autostart file is a Debian conffile. There are no maintainer scripts to alter existing users' settings or start processes during installation.
 
 ## Verification and rollback
 
 Run node --test tests/session.test.mjs and /usr/bin/python3 tests/desktop.py from the repository root. The latter requires a graphical desktop and xprop for the X11 stacking check. Supply an extracted widget.py path to exercise the packaged assets. The test reports unavailable tray or pin checks individually.
 
-Close the preview to roll back. The separate legacy widget keeps its startup configuration. See the [verification journal](../../docs/journal/2026-12-10-first-connection.md).
+To revert the workstation migration, exit the new widget, disable its login entry, restore the saved legacy launcher and enable the saved legacy user unit. A private local rollback script records the workstation-specific paths. See the [verification journal](../../docs/journal/2026-12-10-first-connection.md).
