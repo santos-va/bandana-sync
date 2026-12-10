@@ -29,7 +29,7 @@ function audioReply(reply) {
     capture.ready = true;
     voiceState.textContent = 'Мікрофон увімкнено · голос на комп’ютер';
   } else if (reply === 'error' || reply === 'idle') {
-    stopVoice(reply === 'idle' ? 'Пауза після 60 с тиші' : 'Відтворення на комп’ютері недоступне', false);
+    stopVoice(reply === 'idle' ? 'Пауза після 60 с тиші' : 'Вхід мікрофона на комп’ютері недоступний', false);
   }
 }
 mic.onclick = async () => {
@@ -64,7 +64,7 @@ mic.onclick = async () => {
     active.node.connect(active.context.destination);
     active.node.port.onmessage = ({data}) => {
       if (capture !== active) return;
-      meter.style.transform = 'scaleX(' + Math.min(1, Math.sqrt(data.rms) * 2.8) + ')';
+      paintLevel(meter, Math.sqrt(data.rms) * 2.8, 145, 28);
       if (data.pcm && active.ready && socket.readyState === WebSocket.OPEN) {
         lastVoice = performance.now();
         if (socket.bufferedAmount < 16384) socket.send(data.pcm);

@@ -27,6 +27,12 @@ CARD_STYLE = b"""
 #card { background-image: linear-gradient(135deg, #24272c, #14161a 60%);
         padding: 14px; }
 #card label { color: #f8f8fb; }
+levelbar trough { min-height: 5px; background: #373c43; }
+levelbar block { min-height: 5px; min-width: 0; border: 0; }
+#phone-level block.filled { background: #42bf86; }
+#phone-level block.filled.high, #phone-level block.filled.full { background: #ff9555; }
+#computer-level block.filled { background: #58cfe3; }
+#computer-level block.filled.high, #computer-level block.filled.full { background: #b093ff; }
 #accent { background: #aeeaff; }
 #card #title { font-size: 23px; font-weight: bold; }
 #card #state { font-size: 16px; font-weight: bold; }
@@ -133,6 +139,23 @@ class Desktop(Gtk.Application):
         self.window.add(layout)
         surface, card, self.art, self.state_label, self.detail = status_card()
         layout.pack_start(surface, True, True, 0)
+        self.meters = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.meters.set_no_show_all(True)
+        self.bars = []
+        for name, label in [("phone-level", "Мікрофон iPhone → комп’ютер"),
+                            ("computer-level", "Звук ChatGPT → iPhone")]:
+            row = Gtk.Box(spacing=8)
+            row.pack_start(Gtk.Label(label=label, xalign=0), False, False, 0)
+            bar = Gtk.LevelBar.new_for_interval(0, 1)
+            bar.set_name(name)
+            bar.add_offset_value("high", .5)
+            bar.set_valign(Gtk.Align.CENTER)
+            bar.get_accessible().set_name(label)
+            row.pack_end(bar, True, True, 0)
+            self.meters.add(row)
+            self.bars.append(bar)
+            row.show_all()
+        card.pack_start(self.meters, False, False, 0)
         self.actions = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
         card.pack_start(self.actions, False, False, 0)
         controls = Gtk.ButtonBox(spacing=8, border_width=6)
@@ -178,10 +201,15 @@ class Desktop(Gtk.Application):
             if phase == "pending":
                 self.activate()
             return
+        self.meters.set_visible(phase == "connected")
         if phase == "connected":
+            for bar, value in zip(self.bars, (link.mic_level, link.pc_level)):
+                bar.set_value(value)
             connection = f"Телефон на зв’язку · {link.rtt} мс"
             if link.player:
-                connection += " · Приймання голосу"
+                connection += " · Мікрофон увімкнено"
+            if link.listening:
+                connection += " · Динамік увімкнено"
         if phase == "connected" and self.state_label.get_text() == "Підключено":
             self.detail.set_text(connection)
             return
@@ -204,7 +232,9 @@ class Desktop(Gtk.Application):
             elif phase == "pending":
                 title, detail = "Підтвердити підключення?", f"Звірте код {link.code} з кодом на телефоні."
                 if link.voice_allowed:
-                    detail += " Дозволити телефону передавати голос на динаміки?"
+                    detail += " Дозволити вхід із мікрофона iPhone?"
+                if link.return_allowed:
+                    detail += " Дозволити індикатор і передачу звуку ChatGPT на телефон?"
                 action("Підтвердити", link.approve)
             elif phase == "connecting":
                 title, detail = "З’єднання…", "Очікування відповіді телефону."

@@ -1,0 +1,70 @@
+// Received audio is only the approved desktop application's playback stream.
+const speakerButton = document.querySelector('#speaker');
+const speakerState = document.querySelector('#speaker-state');
+const pcMeter = document.querySelector('#pc-level');
+let output = null, playAt = 0, speakerAllowed = false;
+
+function paintLevel(element, level, lowHue, highHue) {
+  const value = Math.max(0, Math.min(1, Number(level) || 0));
+  element.style.transform = 'scaleX(' + value + ')';
+  element.style.backgroundColor = 'hsl(' + Math.round(lowHue + (highHue-lowHue)*value) + ' 84% 61%)';
+}
+function stopSpeaker(label, notify = true) {
+  if (output) {
+    output.close().catch(() => {});
+    output = null;
+    if (notify && socket?.readyState === WebSocket.OPEN)
+      socket.send(JSON.stringify({speaker:'off'}));
+  }
+  playAt = 0;
+  speakerButton.setAttribute('aria-pressed','false');
+  speakerButton.textContent = 'Увімкнути динамік';
+  speakerState.textContent = label;
+}
+function enableSpeaker(enabled) {
+  speakerAllowed = enabled;
+  speakerButton.hidden = !enabled;
+  if (!enabled) {
+    stopSpeaker('', false);
+    paintLevel(pcMeter, 0, 187, 265);
+  }
+}
+speakerButton.onclick = async () => {
+  if (output) { stopSpeaker('Динамік вимкнено'); return; }
+  if (!speakerAllowed) return;
+  let ctx;
+  try {
+    ctx = new AudioContext();
+    output = ctx;
+    await ctx.resume();
+    if (output !== ctx) return;
+    if (ctx.state !== 'running') throw new Error();
+    speakerButton.textContent = 'Вимкнути динамік';
+    speakerButton.setAttribute('aria-pressed','true');
+    speakerState.textContent = 'Очікування звуку ChatGPT';
+    socket.send(JSON.stringify({speaker:'on'}));
+  } catch {
+    if (output === ctx || !ctx) stopSpeaker('Не вдалося ввімкнути динамік');
+  }
+};
+function receiveSound(data) {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({speaker:'ack'}));
+  if (!output || !data.byteLength || data.byteLength % 2) return;
+  if (output.state !== 'running') { stopSpeaker('Звук призупинено. Увімкніть динамік ще раз.'); return; }
+  const now = output.currentTime;
+  if (playAt - now > .25) return;
+  const samples = new Int16Array(data);
+  const buffer = output.createBuffer(1, samples.length, 24000);
+  const channel = buffer.getChannelData(0);
+  for (let i=0; i<samples.length; i++) channel[i] = samples[i] / 32768;
+  const source = output.createBufferSource();
+  source.buffer = buffer;
+  source.connect(output.destination);
+  if (playAt <= now) playAt = now + .06;
+  source.start(playAt);
+  playAt += buffer.duration;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && output) stopSpeaker('Динамік вимкнено');
+});
+window.addEventListener('pagehide', () => stopSpeaker('', false));

@@ -22,6 +22,8 @@ import zxingcpp
 adapter = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("apps/desktop/widget.py")
 sys.path.insert(0, str(adapter.resolve().parent))
 import widget
+from audio_routes import AudioRoutes
+AudioRoutes.refresh = lambda self: None  # The test supplies synthetic app samples.
 
 
 def until(predicate, description):
@@ -134,9 +136,23 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: output.exists() and output.stat().st_size >= 8192, "browser audio PCM")
         assert max(array('h', output.read_bytes()[:8192])) > 500
         assert script(first, "meter.style.transform") != "scaleX(0)"
+        # Input frames alone must never fill the reverse meter or the speaker.
+        assert app.pairing.pc_level == 0 and not app.pairing.listening
+        script(first, "speakerButton.click(); true")
+        until(lambda: app.pairing.listening, "independent phone speaker")
+        assert app.pairing.player is not None
+        app.pairing.pc_packet(array('h', [3000, -3000] * 480).tobytes())
+        until(lambda: script(first, "playAt > 0") == "true", "return buffer scheduled")
+        app.pairing.update_meters(True)
+        until(lambda: script(first, "pcMeter.style.transform !== 'scaleX(0)'") == "true",
+              "separate computer meter")
+        assert app.bars[1].get_value() == app.pairing.pc_level
         script(first, "mic.click(); true")
         until(lambda: app.pairing.player is None, "manual stop")
         assert script(first, "testTrack.readyState") == "ended"
+        assert app.pairing.listening and script(first, "output.state") == "running"
+        script(first, "speakerButton.click(); true")
+        until(lambda: not app.pairing.listening, "independent speaker stop")
         script(first, "mic.click(); true")
         until(lambda: app.pairing.player is not None, "second audio start")
         app.pairing.audio_seen -= 61

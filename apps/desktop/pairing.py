@@ -8,6 +8,8 @@ from pathlib import Path
 import secrets
 import time
 
+from audio_routes import AudioRoutes, MIC_PROPS, amplitude
+
 import gi
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup
@@ -27,8 +29,12 @@ class Pairing:
             raise ValueError("Invalid port")
         self.origin = f"https://{address}:{port}"
         self.assets = {"/": ("text/html; charset=utf-8", PAGE.read_bytes())}
-        for name in ("voice.js", "voice-worklet.js"):
+        for name in ("voice.js", "voice-worklet.js", "speaker.js"):
             self.assets["/" + name] = ("text/javascript", PAGE.with_name(name).read_bytes())
+        self.routes = None
+        self.return_allowed = self.listening = False
+        self.in_flight = 0
+        self.mic_level = self.pc_level = self.pc_seen = self.meter_sent = 0
         self.player = None
         self.voice_allowed = False
         self.audio_seen = 0
@@ -86,6 +92,8 @@ class Pairing:
                     try:
                         os.write(self.player.stdin.fileno(), data)
                         self.audio_seen = self.clock()
+                        self.mic_level = amplitude(data)
+                        self.update_meters()
                     except BlockingIOError:
                         pass  # Drop late audio instead of buffering it.
                     except OSError:
@@ -109,11 +117,19 @@ class Pairing:
                 return
             self.token = ""
             self.voice_allowed = msg.get("voice") == "pcm16.v1"
+            self.return_allowed = msg.get("speaker") == "app-pcm.v1"
             self.peer = ws
             self.phase = "pending"
             self.code = f"{secrets.randbelow(1000000):06d}"
             ws.send_text(json.dumps({"confirm": self.code}))
             self.changed()
+        elif self.phase == "connected" and self.return_allowed and "speaker" in msg:
+            if msg["speaker"] in ("on", "off"):
+                self.listening = msg["speaker"] == "on"
+                self.in_flight = 0
+                ws.send_text(json.dumps({"speaker": "on" if self.listening else "off"}))
+            elif msg["speaker"] == "ack":
+                self.in_flight = max(0, self.in_flight - 1)
         elif self.phase == "connected" and self.voice_allowed and "audio" in msg:
             if msg["audio"] == "start" and not self.player:
                 self.start_audio(msg.get("rate"))
@@ -123,8 +139,31 @@ class Pairing:
             self.rtt = round((self.clock() - self.sent) * 1000)
             self.challenge = None
             self.phase = "connected"
-            ws.send_text(json.dumps({"connected": True, "ms": self.rtt, "voice": self.voice_allowed}))
+            if self.return_allowed and not self.routes:
+                self.routes = AudioRoutes(self.pc_packet, lambda: self.player.pid if self.player else None)
+                self.routes.refresh()
+            ws.send_text(json.dumps({"connected": True, "ms": self.rtt, "voice": self.voice_allowed, "speakerCap": self.return_allowed}))
             self.changed()
+
+    def update_meters(self, force=False):
+        now = self.clock()
+        if self.phase != "connected" or not self.peer:
+            return
+        if force or now - self.meter_sent >= .09:
+            self.meter_sent = now
+            if self.return_allowed:
+                self.peer.send_text(json.dumps({"pcLevel": round(self.pc_level, 2)}))
+            self.changed()
+
+    def pc_packet(self, data):
+        if self.phase != "connected" or not self.peer or not self.return_allowed:
+            return
+        self.pc_seen = self.clock()
+        self.pc_level = amplitude(data)
+        self.update_meters()
+        if self.listening and self.in_flight < 8:
+            self.peer.send_binary(data)
+            self.in_flight += 1
 
     def start_audio(self, rate):
         if type(rate) is not int or rate not in (16000, 24000, 32000, 44100, 48000, 96000):
@@ -133,7 +172,7 @@ class Pairing:
         try:
             self.player = subprocess.Popen(
                 ["pw-cat", "--playback", "--raw", "--rate", str(rate), "--format", "s16",
-                 "--channels", "1", "--latency", "80ms", "-P", "media.name=Bandana-Voice", "-"],
+                 "--channels", "1", "--latency", "80ms", "--target", "0", "-P", MIC_PROPS, "-"],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 bufsize=0)
             os.set_blocking(self.player.stdin.fileno(), False)
@@ -155,6 +194,7 @@ class Pairing:
                 self.player.kill()
                 self.player.wait()
             self.player = None
+        self.mic_level = 0
         if reason and self.peer and self.peer.get_state() == Soup.WebsocketState.OPEN:
             self.peer.send_text(json.dumps({"audio": reason}))
             self.changed()
@@ -181,6 +221,16 @@ class Pairing:
 
     def tick(self):
         now = self.clock()
+        if self.routes:
+            self.routes.refresh()
+        if now - self.pc_seen >= .3 or now - self.audio_seen >= .3:
+            old = (self.mic_level, self.pc_level)
+            if now - self.pc_seen >= .3:
+                self.pc_level = 0
+            if now - self.audio_seen >= .3:
+                self.mic_level = 0
+            if old != (self.mic_level, self.pc_level):
+                self.update_meters(True)
         if self.player:
             if self.player.poll() is not None:
                 self.stop_audio("error")
@@ -206,6 +256,9 @@ class Pairing:
         self.token = ""
         self.peer = None
         self.phase = reason
+        if self.routes:
+            self.routes.close()
+            self.routes = None
         self.stop_audio()
         self.server.disconnect()
         for ws in list(self.clients):

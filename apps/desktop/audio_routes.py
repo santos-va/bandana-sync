@@ -1,0 +1,150 @@
+"""Private virtual microphone and a strictly application-scoped return tap."""
+from array import array
+import json
+import math
+import os
+import subprocess
+
+from gi.repository import Gio, GLib
+
+APP = "ChatGPT"
+MIC = "bandana_phone_microphone"
+MIC_PROPS = ("{ media.class=Audio/Source node.name=" + MIC +
+             ' node.description="Bandana Microphone" node.autoconnect=false '
+             'node.dont-fallback=true node.dont-move=true priority.session=1 }')
+
+
+def amplitude(data):
+    samples = array("h", data)
+    rms = math.sqrt(sum(x * x for x in samples) / max(1, len(samples))) / 32768
+    return min(1.0, math.sqrt(rms) * 2.8)
+
+
+class AudioRoutes:
+    def __init__(self, packet, mic_pid):
+        self.packet = packet
+        self.mic_pid = mic_pid
+        self.closed = False
+        self.scan = None
+        self.recorder = None
+        self.serial = None
+        self.watch = 0
+        self.targets = {}
+
+    def refresh(self):
+        if self.closed or self.scan:
+            return
+        try:
+            self.scan = Gio.Subprocess.new(["pw-dump"], Gio.SubprocessFlags.STDOUT_PIPE |
+                                           Gio.SubprocessFlags.STDERR_SILENCE)
+            self.scan.communicate_utf8_async(None, None, self.scanned)
+        except GLib.Error:
+            self.scan = None
+
+    def scanned(self, proc, result):
+        self.scan = None
+        try:
+            _, output, _ = proc.communicate_utf8_finish(result)
+            if not self.closed and proc.get_successful():
+                self.apply(json.loads(output))
+        except (GLib.Error, ValueError, OSError, subprocess.SubprocessError):
+            self.stop_recorder()
+
+    def apply(self, graph):
+        nodes = {x["id"]: x["info"]["props"] for x in graph
+                 if x["type"].endswith(":Node") and x.get("info")}
+        clients = {x["id"]: x["info"]["props"] for x in graph
+                   if x["type"].endswith(":Client") and x.get("info")}
+
+        def owner(props, key):
+            return props.get(key, clients.get(props.get("client.id"), {}).get(key))
+
+        # Select a playback stream, never the default sink, a microphone, or a monitor.
+        streams = [str(p["object.serial"]) for p in nodes.values()
+                   if owner(p, "application.process.binary") == APP
+                   and p.get("media.class") == "Stream/Output/Audio"]
+        serial = self.serial if self.serial in streams else next(iter(streams), None)
+        if serial != self.serial or (self.recorder and self.recorder.poll() is not None):
+            self.stop_recorder()
+            if serial:
+                self.recorder = subprocess.Popen(
+                    ["pw-record", "--target", serial, "--raw", "--rate", "24000", "--format", "s16",
+                     "--channels", "1", "--latency", "40ms", "-P",
+                     "{ stream.capture.sink=true node.dont-fallback=true node.dont-move=true }", "-"],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+                self.serial = serial
+                os.set_blocking(self.recorder.stdout.fileno(), False)
+                self.watch = GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.recorder.stdout.fileno(),
+                                                   GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.read)
+        metadata = next((x.get("metadata", []) for x in graph if
+                         x.get("props", {}).get("metadata.name") == "default"), [])
+        current = {x["subject"]: x for x in metadata if x["key"] == "target.object"}
+        pid = self.mic_pid()
+        source = next((str(p["object.serial"]) for p in nodes.values()
+                       if pid and str(owner(p, "application.process.id")) == str(pid)
+                       and p.get("node.name") == MIC and p.get("media.class") == "Audio/Source"), None)
+        for node, (instance, assigned, previous) in list(self.targets.items()):
+            if nodes.get(node, {}).get("object.serial") != instance:
+                del self.targets[node]
+            elif source != assigned:
+                if str(current.get(node, {}).get("value")) == assigned:
+                    self.set_target(node, previous)
+                del self.targets[node]
+        if source:
+            for node, p in nodes.items():
+                if (node not in self.targets and owner(p, "application.process.binary") == APP
+                        and p.get("media.class") == "Stream/Input/Audio"):
+                    if self.set_target(node, {"type": "Spa:Id", "value": source}):
+                        self.targets[node] = (p["object.serial"], source, current.get(node))
+
+    @staticmethod
+    def set_target(node, value):
+        args = ["pw-metadata", "-n", "default", str(node), "target.object"]
+        if value:
+            args += [str(value["value"]), value["type"]]
+        return subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=1).returncode == 0
+
+    def read(self, fd, condition):
+        try:
+            data = os.read(fd, 1920)
+        except BlockingIOError:
+            return True
+        except OSError:
+            data = b""
+        if not data:
+            self.watch = 0
+            self.stop_recorder()
+            return False
+        self.packet(data)
+        return True
+
+    def stop_recorder(self):
+        if self.watch:
+            GLib.source_remove(self.watch)
+            self.watch = 0
+        if self.recorder:
+            self.recorder.terminate()
+            self.recorder.stdout.close()
+            try:
+                self.recorder.wait(timeout=.25)
+            except subprocess.TimeoutExpired:
+                self.recorder.kill()
+                self.recorder.wait()
+            self.recorder = None
+        self.serial = None
+
+    def close(self):
+        self.closed = True
+        if self.scan:
+            self.scan.force_exit()
+        self.stop_recorder()
+        if self.targets:
+            # Restore only metadata still owned by this session on the same stream.
+            try:
+                graph = json.loads(subprocess.check_output(["pw-dump"], timeout=1))
+                self.mic_pid = lambda: None
+                self.apply([x for x in graph if x.get("info", {}).get("props", {}).get("media.class")
+                            != "Stream/Output/Audio"])
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass

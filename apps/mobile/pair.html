@@ -7,17 +7,20 @@
 main{width:min(100%,26rem);padding:clamp(20px,6vw,32px);border:1px solid #383b42;border-radius:26px;background:linear-gradient(145deg,#272a30,#16181c 68%)}
 h1{font-size:clamp(24px,6vw,32px);letter-spacing:-.04em;margin:0}h1:before{content:'';display:block;width:34px;height:3px;background:#aeeaff;margin-bottom:8px;transform:skewX(-25deg)}
 #status,#voice-state{line-height:1.45;font-variant-numeric:tabular-nums}#voice-state{color:#c6cbd3;min-height:1.45em;font-size:14px}
-.ribbon{height:5px;margin:42px 0 16px;border-radius:5px;background:#c8cbd1;overflow:hidden}
-#level{height:100%;background:#ff8049;transform:scaleX(0);transform-origin:center;transition:transform 55ms linear}
+.direction{font-size:13px;color:#cad2da;margin:18px 0 4px}.ribbon{height:5px;margin:0 0 8px;border-radius:5px;background:#c8cbd1;overflow:hidden}
+.ribbon>div{height:100%;background:#ff8049;transform:scaleX(0);transform-origin:center;transition:transform 55ms linear}
 button{width:100%;min-height:46px;font:inherit;border:1px solid #555a64;border-radius:12px;padding:10px;background:#22262c;color:inherit;margin:4px 0}
 #mic{background:#aeeaff;color:#11171b;border-color:transparent;font-weight:650}#mic[aria-pressed=true]{background:#ffad86}
-button:focus-visible{outline:2px solid #aeeaff;outline-offset:3px}@media(prefers-reduced-motion:reduce){#level{transition:none}}
+button:focus-visible{outline:2px solid #aeeaff;outline-offset:3px}@media(prefers-reduced-motion:reduce){.ribbon>div{transition:none}}
 </style>
 <main><h1>Bandana Sync</h1><p role="status" id="status">Відкрийте новий QR-код із віджета.</p>
-<div class="ribbon" aria-hidden="true"><div id="level"></div></div>
+<p class="direction">Мікрофон iPhone → комп’ютер</p><div class="ribbon" aria-hidden="true"><div id="level"></div></div>
 <p id="voice-state" role="status"></p>
 <button id="mic" aria-pressed="false" hidden>Увімкнути мікрофон</button>
+<p class="direction">Звук ChatGPT → iPhone</p><div class="ribbon" aria-hidden="true"><div id="pc-level"></div></div>
+<p id="speaker-state" role="status"></p><button id="speaker" aria-pressed="false" hidden>Увімкнути динамік</button>
 <button id="action" hidden>Запросити підключення</button></main>
+<script src="/speaker.js"></script>
 <script src="/voice.js"></script>
 <script>
 const statusLine = document.querySelector('#status'), button = document.querySelector('#action');
@@ -30,20 +33,24 @@ if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
 function resetTimer(delay = 15000) {
   clearTimeout(watchdog);
   watchdog = setTimeout(() => {
-    enableVoice(false);
+    enableVoice(false); enableSpeaker(false);
     statusLine.textContent = 'Немає відповіді. Відскануйте новий QR-код.';
     socket.close();
   }, delay);
 }
 button.onclick = () => {
-  if (socket) { enableVoice(false); socket.close(); return; }
+  if (socket) { enableVoice(false); enableSpeaker(false); socket.close(); return; }
   socket = new WebSocket('wss://' + location.host + '/status', 'bandana.status.v1');
+  socket.binaryType = 'arraybuffer';
   button.textContent = 'Від’єднатися';
   statusLine.textContent = 'Встановлення захищеного зв’язку…';
   resetTimer();
-  socket.onopen = () => { socket.send(JSON.stringify({invite:token, voice:'pcm16.v1'})); token = ''; };
+  socket.onopen = () => { socket.send(JSON.stringify({invite:token, voice:'pcm16.v1', speaker:'app-pcm.v1'})); token = ''; };
   socket.onmessage = ({data}) => {
+    if (data instanceof ArrayBuffer) { receiveSound(data); return; }
     const message = JSON.parse(data);
+    if ('pcLevel' in message) paintLevel(pcMeter, message.pcLevel, 187, 265);
+    if (message.speaker === 'on' && output) speakerState.textContent = 'Динамік увімкнено · звук ChatGPT';
     if (message.audio) audioReply(message.audio);
     if (message.confirm) {
       resetTimer(121000);
@@ -53,11 +60,12 @@ button.onclick = () => {
     if (message.connected) {
       resetTimer();
       enableVoice(message.voice === true);
+      enableSpeaker(message.speakerCap === true);
       statusLine.textContent = 'Підключено до комп’ютера · ' + message.ms + ' мс';
     }
   };
   socket.onclose = ({reason}) => {
-    enableVoice(false);
+    enableVoice(false); enableSpeaker(false);
     clearTimeout(watchdog);
     const labels = {denied:'Запит відхилено.', expired:'Час запрошення минув.', revoked:'Підключення відкликано.'};
     statusLine.textContent = (labels[reason] || 'Зв’язку немає.') + ' Для повтору відскануйте новий QR-код.';
