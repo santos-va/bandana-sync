@@ -11,3 +11,4 @@
 - [BS-001 widget verification, resource measurements and login migration](docs/journal/2026-12-10-first-connection.md)
 - [BS-001 QR pairing verification](docs/journal/2026-12-10-pairing.md)
 - [BS-001 phone voice and visual verification](docs/journal/2026-12-10-voice.md)
+- [Phone input, application return and isolation tests](docs/journal/2026-12-10-duplex.md)
