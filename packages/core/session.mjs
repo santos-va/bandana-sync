@@ -1,5 +1,6 @@
 // Platform-independent state model. No device permissions or transport side effects.
-export const initialState = Object.freeze({phase:"IDLE", expiresAt:null, peer:null});
+import defaults from "./initial-state.json" with { type: "json" };
+export const initialState = Object.freeze(defaults);
 export function transition(state,event,now=Date.now()){
   switch(event.type){
     case "RESET": return {...initialState};

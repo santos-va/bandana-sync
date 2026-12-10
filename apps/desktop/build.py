@@ -8,9 +8,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ("apps/desktop/widget.py", "packages/widget/index.html",
-         "packages/widget/widget.css", "packages/widget/view.mjs",
-         "packages/core/session.mjs")
+FILES = ("apps/desktop/widget.py", "packages/widget/mic.svg", "packages/core/initial-state.json")
 
 
 def build(output):
@@ -30,11 +28,16 @@ def build(output):
         entry.write_text("[Desktop Entry]\nType=Application\nName=Bandana Sync\n"
                          "Exec=bandana-sync\nIcon=audio-input-microphone\n"
                          "Terminal=false\nCategories=Utility;\n")
+        startup = root / "etc/xdg/autostart/bandana-sync.desktop"
+        startup.parent.mkdir(parents=True)
+        startup.write_text(entry.read_text().replace("Exec=bandana-sync\n",
+                                                     "Exec=bandana-sync --background\n"))
         control = root / "DEBIAN/control"
         control.parent.mkdir()
-        control.write_text("Package: bandana-sync\nVersion: 0.1.0~dev1\nArchitecture: all\n"
+        (control.parent / "conffiles").write_text("/etc/xdg/autostart/bandana-sync.desktop\n")
+        control.write_text("Package: bandana-sync\nVersion: 0.1.0~dev2\nArchitecture: all\n"
                            "Maintainer: Bandana Sync contributors <noreply@github.com>\n"
-                           "Depends: python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, "
+                           "Depends: python3-gi, gir1.2-gtk-3.0, librsvg2-common, "
                            "gir1.2-ayatanaappindicator3-0.1\n"
                            "Description: Local Bandana Sync desktop widget\n")
         root.chmod(0o755)
