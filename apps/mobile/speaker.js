@@ -4,7 +4,7 @@ const speakerState = document.querySelector('#speaker-state');
 const pcMeter = document.querySelector('#pc-level');
 let output = null, playAt = 0, speakerAllowed = false, speakerRequested = false;
 
-let duplexContext, outputGain;
+let duplexContext, returnStream, silence, returnPlayer, playbackReady = false;
 function audioContext() {
   if (!duplexContext) duplexContext = new AudioContext();
   return duplexContext;
@@ -28,8 +28,21 @@ function paintLevel(element, level, lowHue, highHue) {
 }
 function stopSpeaker(label, notify = true) {
   if (output) {
-    outputGain?.disconnect();
-    outputGain = null;
+    playbackReady = false;
+    if (returnPlayer) {
+      returnPlayer.onpause = returnPlayer.onerror = null;
+      returnPlayer.pause();
+      returnPlayer.srcObject = null;
+      returnPlayer.remove();
+      returnPlayer = null;
+    }
+    if (silence) {
+      silence.stop();
+      silence.disconnect();
+      silence = null;
+    }
+    returnStream?.stream.getTracks().forEach(track => track.stop());
+    returnStream = null;
     output = null;
     releaseContext();
     updateAudioRoute();
@@ -52,7 +65,7 @@ function enableSpeaker(enabled) {
   }
 }
 function requestSpeakerTransport() {
-  if (!speakerAllowed || output?.state !== 'running' || speakerRequested || socket?.readyState !== WebSocket.OPEN) return;
+  if (!speakerAllowed || !playbackReady || output?.state !== 'running' || speakerRequested || socket?.readyState !== WebSocket.OPEN) return;
   speakerRequested = true;
   socket.send(JSON.stringify({speaker:'on'}));
 }
@@ -61,23 +74,39 @@ speakerButton.onclick = () => {
   else if (speakerAllowed) prepareSpeaker();
 };
 async function prepareSpeaker() {
-  let ctx;
+  let player, startupTimer;
   try {
-    ctx = audioContext();
+    const ctx = audioContext();
     output = ctx;
-    outputGain = ctx.createGain();
-    outputGain.connect(ctx.destination);
+    returnStream = ctx.createMediaStreamDestination();
+    // A media player needs frames to start before the host is allowed to send.
+    silence = ctx.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(returnStream);
+    silence.start();
+    player = new Audio();
+    returnPlayer = player;
+    document.body.appendChild(player);
+    player.srcObject = returnStream.stream;
+    player.setAttribute('playsinline', '');
     updateAudioRoute();
-    await ctx.resume();
-    if (output !== ctx) return;
-    if (ctx.state !== 'running') throw new Error();
+    startupTimer = setTimeout(() => {
+      if (returnPlayer === player) stopSpeaker('Відтворення не почалося. Торкніться динаміка для повтору.');
+    }, 8000);
+    await Promise.all([ctx.resume(), player.play()]);
+    if (returnPlayer !== player) return;
+    if (ctx.state !== 'running' || player.paused) throw new Error();
+    playbackReady = true;
+    player.onpause = player.onerror = () => {
+      if (returnPlayer === player) stopSpeaker('Звук призупинено. Увімкніть динамік ще раз.');
+    };
     speakerButton.title = 'Вимкнути динамік'; speakerButton.setAttribute('aria-label', speakerButton.title);
 
     speakerState.textContent = '';
     requestSpeakerTransport();
   } catch {
-    if (output === ctx || !ctx) stopSpeaker('Не вдалося ввімкнути динамік');
-  }
+    if (returnPlayer === player || !player) stopSpeaker('Не вдалося ввімкнути динамік');
+  } finally { clearTimeout(startupTimer); }
 };
 function receiveSound(data) {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({speaker:'ack'}));
@@ -91,7 +120,7 @@ function receiveSound(data) {
   for (let i=0; i<samples.length; i++) channel[i] = samples[i] / 32768;
   const source = output.createBufferSource();
   source.buffer = buffer;
-  source.connect(outputGain);
+  source.connect(returnStream);
   if (playAt <= now) playAt = now + .06;
   source.start(playAt);
   playAt += buffer.duration;

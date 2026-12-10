@@ -14,8 +14,9 @@ config_home = tempfile.TemporaryDirectory()
 os.environ["XDG_CONFIG_HOME"] = config_home.name
 
 import gi
+gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gio, GLib, WebKit2
+from gi.repository import Gio, GLib, Gtk, WebKit2
 from PIL import Image
 import zxingcpp
 
@@ -71,6 +72,10 @@ def request(url, cert, grant=False):
     ctx.allow_tls_certificate_for_host(cert, "127.0.0.1")
     view = WebKit2.WebView(web_context=ctx)
     view.get_settings().set_media_playback_requires_user_gesture(False)
+    # WebKit defers real media playback in an unmapped web view.
+    view.test_window = Gtk.Window()
+    view.test_window.add(view)
+    view.test_window.show_all()
     view.load_uri(url)
     until(lambda: not view.is_loading(), "TLS onboarding page")
     assert script(view, "document.querySelector('#action')?.hidden") == "false"
@@ -187,12 +192,15 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: script(first, "pcMeter.style.transform !== 'scaleX(0)'") == "true",
               "separate computer meter")
         assert app.bars[1].get_value() == app.pairing.pc_level
+        assert script(first, "playbackReady && !returnPlayer.paused && returnPlayer.srcObject === returnStream.stream && capture.node.numberOfOutputs === 0") == "true"
+        script(first, "window.renderTrack = returnStream.stream.getAudioTracks()[0]; true")
         script(first, "mic.click(); true")
         until(lambda: app.pairing.player is None, "manual stop")
         assert script(first, "testTrack.readyState") == "ended"
         assert app.pairing.listening and script(first, "output.state") == "running"
         script(first, "speakerButton.click(); true")
         until(lambda: not app.pairing.listening, "independent speaker stop")
+        assert script(first, "renderTrack.readyState === 'ended' && !returnPlayer") == "true"
         script(first, "mic.click(); true")
         until(lambda: app.pairing.player is not None, "second audio start")
         app.pairing.audio_seen -= 61

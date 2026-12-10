@@ -70,7 +70,7 @@ class Pairing:
         for name, value in {
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'none'; img-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "Content-Security-Policy": "default-src 'none'; media-src blob: mediastream:; img-src 'self'; script-src 'self' 'unsafe-inline'; "
             "style-src 'unsafe-inline'; connect-src " + self.origin.replace("https:", "wss:") +
             "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         }.items():

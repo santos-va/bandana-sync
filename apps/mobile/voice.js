@@ -69,11 +69,9 @@ async function prepareVoice() {
     else await resumed;
     await active.context.audioWorklet.addModule('/voice-worklet.js');
     if (capture !== active) return;
-    active.node = new AudioWorkletNode(active.context, 'bandana-voice');
+    active.node = new AudioWorkletNode(active.context, 'bandana-voice', {numberOfOutputs:0});
     active.source = active.context.createMediaStreamSource(stream);
     active.source.connect(active.node);
-    // The processor outputs silence locally; never monitor the mic on the handset.
-    active.node.connect(active.context.destination);
     active.node.port.onmessage = ({data}) => {
       if (capture !== active) return;
       paintLevel(meter, Math.sqrt(data.rms) * 2.8, 145, 28);
