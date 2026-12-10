@@ -11,7 +11,7 @@ All items are planned until verified by tests.
 
 ## M1 — Voice
 - User-initiated microphone permission; visible capture indicator; local VAD; WebRTC audio.
-- Pause transport during silence, stop microphone after 60 seconds of inactivity, allow manual stop at any time.
+- Gate microphone packets during silence. Owner decision (2026-12-10): keep explicitly enabled channels across silence and conversation turns until manual stop or disconnect, subject to OS capture and playback constraints. This supersedes the earlier 60-second inactivity stop.
 
 ## M2 — Data
 - User-selected files and explicitly approved clipboard sharing; recipient selection and transfer progress.

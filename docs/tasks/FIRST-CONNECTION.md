@@ -9,7 +9,7 @@ Inspect local Ubuntu environment and existing widget/autostart without modifying
 Use real short-lived single-use invitations (proposed 120 seconds), trusted HTTPS onboarding, explicit desktop approval, replay rejection and revocation. Show accurate connection state and measured round-trip latency. Test expiry including pending approval, denial, disconnect and reconnect. Do not expose unauthenticated control APIs. Test on a physical phone and desktop.
 
 ## Stage C: voice (after pairing)
-Explicit microphone permission, visible capture, manual stop, VAD and 60-second inactivity stop. Browser restrictions apply. Files and clipboard follow separate milestones.
+Explicit microphone permission, visible capture, manual stop and VAD. The 2026-12-10 owner decision supersedes the inactivity stop: keep enabled channels until manual stop or disconnect where the OS allows it. Browser restrictions apply. Files and clipboard follow separate milestones.
 
 ## Acceptance
 Record build commands, platform/version, exact revision, automated test output, physical-device results and rollback method. Unavailable device tests remain pending. No claim of release readiness from a mockup or source commit alone.
