@@ -1,0 +1,15 @@
+# BS-001 — First Connection
+
+Status: planned / partial core implementation on feature/first-connection.
+
+## Stage A: desktop widget
+Inspect local Ubuntu environment and existing widget/autostart without modifying it. Preserve owner HTML if available; otherwise report missing source rather than reconstructing it as original. Reuse shared visual design and core. Evaluate Tauri 2 and actual platform prerequisites. Implement standalone compact window, optional always-on-top, explicit close, disconnected state and accessible controls. No fake telemetry. Build and launch locally; record actual results. Only after owner-visible verification, disable identified old autostart entry with reversible backup; do not uninstall unrelated software.
+
+## Stage B: QR pairing
+Use real short-lived single-use invitations (proposed 120 seconds), trusted HTTPS onboarding, explicit desktop approval, replay rejection and revocation. Show accurate connection state and measured round-trip latency. Test expiry including pending approval, denial, disconnect and reconnect. Do not expose unauthenticated control APIs. Test on a physical phone and desktop.
+
+## Stage C: voice (after pairing)
+Explicit microphone permission, visible capture, manual stop, VAD and 60-second inactivity stop. Browser restrictions apply. Files and clipboard follow separate milestones.
+
+## Acceptance
+Record build commands, platform/version, exact revision, automated test output, physical-device results and rollback method. Unavailable device tests remain pending. No claim of release readiness from a mockup or source commit alone.
