@@ -288,7 +288,7 @@ class Desktop(Gtk.Application):
         def action(label, callback):
             button = Gtk.Button.new_with_label(label)
             button.connect("clicked", lambda *_: callback())
-            symbols = {"Показати QR-код": "link", "Від’єднати": "x", "Скасувати": "x"}
+            symbols = {"Показати QR-код": "qr-code", "Від’єднати": "x", "Скасувати": "x"}
             if label in symbols:
                 button.set_always_show_image(True)
                 button.set_image(glyph(symbols[label]))

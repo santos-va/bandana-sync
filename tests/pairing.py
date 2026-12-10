@@ -55,7 +55,18 @@ def scan(app):
     return zxingcpp.read_barcode(Image.open(io.BytesIO(raw))).text
 
 
-def request(url, cert):
+SYNTHETIC_MIC = """navigator.mediaDevices.getUserMedia = async () => {
+            const ctx = capture.context, tone = ctx.createOscillator();
+            tone.frequency.value = 600;
+            const gain = ctx.createGain(); gain.gain.value = 0.1;
+            const dest = ctx.createMediaStreamDestination();
+            tone.connect(gain).connect(dest); tone.start();
+            window.testTrack = dest.stream.getAudioTracks()[0];
+            return dest.stream;
+        }; true"""
+
+
+def request(url, cert, grant=False):
     ctx = WebKit2.WebContext.new_ephemeral()
     ctx.allow_tls_certificate_for_host(cert, "127.0.0.1")
     view = WebKit2.WebView(web_context=ctx)
@@ -67,6 +78,9 @@ def request(url, cert):
         writeText: async t => { window.savedClip=t; },
         readText: async () => 'synthetic mobile text'
     }}); true""")
+    script(view, SYNTHETIC_MIC if grant else """navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('Denied', 'NotAllowedError');
+    }; true""")
     script(view, "document.querySelector('#action').click(); true")
     return view
 
@@ -119,7 +133,7 @@ with tempfile.TemporaryDirectory() as work:
         first = request(url, cert)
         until(lambda: app.pairing.phase == "pending", "request")
         assert app.pairing.code in mobile(first)
-        assert script(first, "audioConfirm.open") == "false"
+        assert script(first, "document.querySelector('dialog') === null") == "true"
         replay = request(url, cert)
         until(lambda: "новий QR" in mobile(replay), "single-use invitation")
         assert app.pairing.phase == "pending"
@@ -144,25 +158,14 @@ with tempfile.TemporaryDirectory() as work:
         player.write_text("#!/bin/sh\nexec cat > " + str(output) + "\n")
         player.chmod(0o755)
         os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
-        assert script(first, "audioConfirm.open") == "true"
-        script(first, """navigator.mediaDevices.getUserMedia = async () => {
-            throw new DOMException('Denied', 'NotAllowedError');
-        }; document.querySelector('#talk').click(); true""")
         until(lambda: "не надав" in script(first, "voiceState.textContent"), "permission denied")
         assert app.pairing.player is None
         until(lambda: app.pairing.listening, "speaker starts despite denied microphone")
         script(first, "speakerButton.click(); true")
         until(lambda: not app.pairing.listening, "manual speaker off")
-        assert script(first, "audioConfirm.open") == "false"
-        script(first, """navigator.mediaDevices.getUserMedia = async () => {
-            const ctx = capture.context, tone = ctx.createOscillator();
-            tone.frequency.value = 600;
-            const gain = ctx.createGain(); gain.gain.value = 0.1;
-            const dest = ctx.createMediaStreamDestination();
-            tone.connect(gain).connect(dest); tone.start();
-            window.testTrack = dest.stream.getAudioTracks()[0];
-            return dest.stream;
-        }; mic.click(); true""")
+        assert script(first, "document.querySelector('dialog') === null") == "true"
+        script(first, SYNTHETIC_MIC)
+        script(first, "mic.click(); true")
         until(lambda: output.exists() and output.stat().st_size >= 8192, "browser audio PCM")
         assert max(array('h', output.read_bytes()[:8192])) > 500
         assert script(first, "meter.style.transform") != "scaleX(0)"
@@ -211,9 +214,12 @@ with tempfile.TemporaryDirectory() as work:
         app.pairing.tick()
         assert app.pairing.phase == "expired"
 
-        fourth = request(scan(app), cert)
+        fourth = request(scan(app), cert, grant=True)
         until(lambda: app.pairing.phase == "pending", "reconnect request")
+        assert app.pairing.player is None and not app.pairing.listening
         tap(app, "Підтвердити")
+        until(lambda: app.pairing.player and app.pairing.listening, "automatic duplex activation")
+        until(lambda: script(fourth, "mic.getAttribute('aria-pressed')") == "true", "mic acknowledged")
         until(lambda: "Підключено" in mobile(fourth), "reconnected")
         script(fourth, "document.querySelector('#action').click(); true")
         until(lambda: app.pairing.phase == "disconnected", "peer disconnected")

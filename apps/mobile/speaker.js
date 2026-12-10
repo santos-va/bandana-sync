@@ -2,7 +2,7 @@
 const speakerButton = document.querySelector('#speaker');
 const speakerState = document.querySelector('#speaker-state');
 const pcMeter = document.querySelector('#pc-level');
-let output = null, playAt = 0, speakerAllowed = false;
+let output = null, playAt = 0, speakerAllowed = false, speakerRequested = false;
 
 function updateAudioRoute() {
   if (!navigator.audioSession) return;
@@ -24,6 +24,7 @@ function stopSpeaker(label, notify = true) {
     if (notify && socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({speaker:'off'}));
   }
+  speakerRequested = false;
   playAt = 0;
   speakerButton.setAttribute('aria-pressed','false');
   speakerButton.title = 'Увімкнути динамік'; speakerButton.setAttribute('aria-label', speakerButton.title);
@@ -31,15 +32,23 @@ function stopSpeaker(label, notify = true) {
 }
 function enableSpeaker(enabled) {
   speakerAllowed = enabled;
-  speakerButton.hidden = !enabled;
+  speakerButton.disabled = !enabled;
+  if (enabled) requestSpeakerTransport();
   if (!enabled) {
     stopSpeaker('', false);
     paintLevel(pcMeter, 0, 187, 265);
   }
 }
-speakerButton.onclick = async () => {
-  if (output) { stopSpeaker('Динамік вимкнено'); return; }
-  if (!speakerAllowed) return;
+function requestSpeakerTransport() {
+  if (!speakerAllowed || output?.state !== 'running' || speakerRequested || socket?.readyState !== WebSocket.OPEN) return;
+  speakerRequested = true;
+  socket.send(JSON.stringify({speaker:'on'}));
+}
+speakerButton.onclick = () => {
+  if (output) stopSpeaker('Динамік вимкнено');
+  else if (speakerAllowed) prepareSpeaker();
+};
+async function prepareSpeaker() {
   let ctx;
   try {
     ctx = new AudioContext();
@@ -49,9 +58,9 @@ speakerButton.onclick = async () => {
     if (output !== ctx) return;
     if (ctx.state !== 'running') throw new Error();
     speakerButton.title = 'Вимкнути динамік'; speakerButton.setAttribute('aria-label', speakerButton.title);
-    speakerButton.setAttribute('aria-pressed','true');
+
     speakerState.textContent = '';
-    socket.send(JSON.stringify({speaker:'on'}));
+    requestSpeakerTransport();
   } catch {
     if (output === ctx || !ctx) stopSpeaker('Не вдалося ввімкнути динамік');
   }
