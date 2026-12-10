@@ -4,9 +4,19 @@ const speakerState = document.querySelector('#speaker-state');
 const pcMeter = document.querySelector('#pc-level');
 let output = null, playAt = 0, speakerAllowed = false, speakerRequested = false;
 
+let duplexContext, outputGain;
+function audioContext() {
+  if (!duplexContext) duplexContext = new AudioContext();
+  return duplexContext;
+}
+function releaseContext() {
+  if (capture || output || !duplexContext) return;
+  duplexContext.close().catch(() => {});
+  duplexContext = null;
+}
 function updateAudioRoute() {
   if (!navigator.audioSession) return;
-  const type = capture?.stream ? 'play-and-record' : output ? 'playback' : 'auto';
+  const type = capture?.stream ? 'play-and-record' : capture ? 'auto' : output ? 'playback' : 'auto';
   try {
     if (navigator.audioSession.type !== type) navigator.audioSession.type = type;
   } catch { /* Routing remains under the OS when session hints are unavailable. */ }
@@ -18,8 +28,10 @@ function paintLevel(element, level, lowHue, highHue) {
 }
 function stopSpeaker(label, notify = true) {
   if (output) {
-    output.close().catch(() => {});
+    outputGain?.disconnect();
+    outputGain = null;
     output = null;
+    releaseContext();
     updateAudioRoute();
     if (notify && socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({speaker:'off'}));
@@ -51,8 +63,10 @@ speakerButton.onclick = () => {
 async function prepareSpeaker() {
   let ctx;
   try {
-    ctx = new AudioContext();
+    ctx = audioContext();
     output = ctx;
+    outputGain = ctx.createGain();
+    outputGain.connect(ctx.destination);
     updateAudioRoute();
     await ctx.resume();
     if (output !== ctx) return;
@@ -77,7 +91,7 @@ function receiveSound(data) {
   for (let i=0; i<samples.length; i++) channel[i] = samples[i] / 32768;
   const source = output.createBufferSource();
   source.buffer = buffer;
-  source.connect(output.destination);
+  source.connect(outputGain);
   if (playAt <= now) playAt = now + .06;
   source.start(playAt);
   playAt += buffer.duration;

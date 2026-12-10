@@ -217,12 +217,17 @@ with tempfile.TemporaryDirectory() as work:
         fourth = request(scan(app), cert, grant=True)
         until(lambda: app.pairing.phase == "pending", "reconnect request")
         assert app.pairing.player is None and not app.pairing.listening
+        assert script(fourth, "capture.context === output") == "true"
+        assert script(fourth, "clipPanel.closest('header') !== null") == "true"
+        assert script(fourth, "button.children[1].src.endsWith('/arrow-right.svg')") == "true"
         tap(app, "Підтвердити")
         until(lambda: app.pairing.player and app.pairing.listening, "automatic duplex activation")
         until(lambda: script(fourth, "mic.getAttribute('aria-pressed')") == "true", "mic acknowledged")
         until(lambda: "Підключено" in mobile(fourth), "reconnected")
         script(fourth, "document.querySelector('#action').click(); true")
         until(lambda: app.pairing.phase == "disconnected", "peer disconnected")
+        until(lambda: script(fourth, "testTrack.readyState === 'ended' && !duplexContext") == "true",
+              "disconnect releases both channels and the shared context")
         stalled = request(scan(app), cert)
         until(lambda: app.pairing.phase == "pending", "stalled peer request")
         # Never dispatch the mobile echo between approval and the simulated timeout.

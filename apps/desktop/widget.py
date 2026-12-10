@@ -64,7 +64,8 @@ def status_card():
     heading.pack_end(Gtk.Image.new_from_pixbuf(icon), False, False, 0)
     card.pack_start(heading, False, False, 0)
     orb = Gtk.Image()
-    card.pack_start(orb, True, True, 0)
+    orb.set_no_show_all(True)
+    card.pack_start(orb, False, False, 0)
     try:
         initial = json.loads((PACKAGES / "core/initial-state.json").read_text())
         idle = isinstance(initial, dict) and initial.get("phase") == "IDLE"
@@ -79,7 +80,7 @@ def status_card():
     detail.set_max_width_chars(32)
     detail.set_justify(Gtk.Justification.CENTER)
     card.pack_start(detail, False, False, 0)
-    return surface, card, orb, state, detail
+    return surface, card, heading, orb, state, detail
 
 
 class Desktop(Gtk.Application):
@@ -142,11 +143,11 @@ class Desktop(Gtk.Application):
             self.window.present()
             return
         self.window = Gtk.ApplicationWindow(application=self, title="Bandana Sync")
-        self.window.set_default_size(360, 255)
+        self.window.set_default_size(312, 1)
         self.window.connect("delete-event", self.close_window)
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.window.add(layout)
-        surface, card, self.art, self.state_label, self.detail = status_card()
+        surface, card, heading, self.art, self.state_label, self.detail = status_card()
         layout.pack_start(surface, True, True, 0)
         self.meters = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.meters.set_no_show_all(True)
@@ -181,8 +182,6 @@ class Desktop(Gtk.Application):
         card.pack_start(self.options, False, False, 0)
         self.actions = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
         card.pack_start(self.actions, False, False, 0)
-        controls = Gtk.ButtonBox(spacing=8, border_width=6)
-        card.pack_end(controls, False, False, 0)
         self.pin = Gtk.ToggleButton.new_with_mnemonic("_Поверх вікон")
         self.pin.set_label("")
         self.pin.set_always_show_image(True)
@@ -193,15 +192,7 @@ class Desktop(Gtk.Application):
         if not self.pin.get_sensitive():
             self.pin.set_tooltip_text("Для закріплення потрібен X11 або XWayland")
         self.pin.connect("toggled", lambda button: self.window.set_keep_above(button.get_active()))
-        controls.add(self.pin)
-        close = Gtk.Button.new_with_mnemonic("_Закрити")
-        close.set_label("")
-        close.set_always_show_image(True)
-        close.set_image(glyph("x"))
-        close.set_tooltip_text("Закрити")
-        close.get_accessible().set_name("Закрити")
-        close.connect("clicked", lambda *_: self.window.close())
-        controls.add(close)
+        heading.pack_end(self.pin, False, False, 0)
         self.window.show_all()
         self.render_pairing()
 
@@ -297,6 +288,7 @@ class Desktop(Gtk.Application):
                 button.get_accessible().set_name(label)
             self.actions.add(button)
 
+        self.art.set_visible(phase == "invite")
         if phase == "invite":
             self.art.set_from_pixbuf(self.qr)
         else:
@@ -346,7 +338,9 @@ class Desktop(Gtk.Application):
         self.state_label.set_markup('<span foreground="#67db99">●</span>' if phase == "connected" else ('<span foreground="#a1a7ae">○</span>' if phase == "idle" else GLib.markup_escape_text(title)))
         self.state_label.get_accessible().set_name(title)
         self.detail.set_text(detail)
+        self.detail.set_visible(bool(detail))
         self.actions.show_all()
+        self.window.resize(self.window.get_size().width, 1)
 
     def close_window(self, window, event):
         self.exit_widget()

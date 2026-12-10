@@ -9,7 +9,8 @@ function stopVoice(label, notify = true) {
   if (active) {
     active.stream?.getTracks().forEach(track => track.stop());
     active.node?.disconnect();
-    active.context.close().catch(() => {});
+    active.source?.disconnect();
+    releaseContext();
     updateAudioRoute();
     if (notify && active.requested && socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({audio:'stop'}));
@@ -47,13 +48,15 @@ mic.onclick = () => {
 async function prepareVoice() {
   let active;
   try {
-    active = {context:new AudioContext()};
+    active = {context:audioContext()};
     capture = active;
+    updateAudioRoute();
+    const permission = navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true}});
     const resumed = active.context.resume();
     resumed.catch(() => {});
     mic.title = 'Зупинити мікрофон'; mic.setAttribute('aria-label', mic.title);
     voiceState.textContent = 'Очікування дозволу Safari…';
-    const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true}});
+    const stream = await permission;
     if (capture !== active) { stream.getTracks().forEach(t => t.stop()); return; }
     active.stream = stream;
     updateAudioRoute();
@@ -62,11 +65,13 @@ async function prepareVoice() {
     stream.getAudioTracks()[0].onended = () => {
       if (capture === active) stopVoice('Мікрофон від’єднано');
     };
-    await resumed;
+    if (active.context.state !== 'running') await active.context.resume();
+    else await resumed;
     await active.context.audioWorklet.addModule('/voice-worklet.js');
     if (capture !== active) return;
     active.node = new AudioWorkletNode(active.context, 'bandana-voice');
-    active.context.createMediaStreamSource(stream).connect(active.node);
+    active.source = active.context.createMediaStreamSource(stream);
+    active.source.connect(active.node);
     // The processor outputs silence locally; never monitor the mic on the handset.
     active.node.connect(active.context.destination);
     active.node.port.onmessage = ({data}) => {
@@ -78,7 +83,7 @@ async function prepareVoice() {
     };
     requestVoiceTransport();
   } catch (error) {
-    if (capture === active || !active) stopVoice(error.name === 'NotAllowedError'
+    if (capture === active || !active) stopVoice(!active?.stream && error.name === 'NotAllowedError'
       ? 'Safari не надав доступ до мікрофона' : 'Не вдалося запустити мікрофон');
   }
 };
