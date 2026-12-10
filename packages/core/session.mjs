@@ -7,7 +7,7 @@ export function transition(state,event,now=Date.now()){
       if(state.phase!=="IDLE" || !Number.isFinite(event.expiresAt) || event.expiresAt<=now) break;
       return {phase:"PAIRING",expiresAt:event.expiresAt,peer:null};
     case "EXPIRE":
-      if(state.phase==="PAIRING" && now>=state.expiresAt) return {...initialState};
+      if((state.phase==="PAIRING" || state.phase==="AUTHORIZATION") && now>=state.expiresAt) return {...initialState};
       break;
     case "REQUEST":
       if(state.phase==="PAIRING" && now<state.expiresAt && typeof event.peer==="string" && event.peer)
