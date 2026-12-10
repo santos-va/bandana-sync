@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ("apps/desktop/widget.py", "packages/widget/mic.svg", "packages/core/initial-state.json")
+FILES = ("apps/desktop/widget.py", "apps/desktop/pairing.py", "apps/mobile/pair.html",
+         "packages/widget/mic.svg", "packages/core/initial-state.json")
 
 
 def build(output):
@@ -35,9 +36,9 @@ def build(output):
         control = root / "DEBIAN/control"
         control.parent.mkdir()
         (control.parent / "conffiles").write_text("/etc/xdg/autostart/bandana-sync.desktop\n")
-        control.write_text("Package: bandana-sync\nVersion: 0.1.0~dev2\nArchitecture: all\n"
+        control.write_text("Package: bandana-sync\nVersion: 0.1.0~dev3\nArchitecture: all\n"
                            "Maintainer: Bandana Sync contributors <noreply@github.com>\n"
-                           "Depends: python3-gi, gir1.2-gtk-3.0, librsvg2-common, "
+                           "Depends: gir1.2-soup-3.0, glib-networking, python3-qrcode, python3-pil, python3-gi, gir1.2-gtk-3.0, librsvg2-common, "
                            "gir1.2-ayatanaappindicator3-0.1\n"
                            "Description: Local Bandana Sync desktop widget\n")
         root.chmod(0o755)

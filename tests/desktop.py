@@ -6,6 +6,7 @@ import sys
 import time
 
 adapter = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("apps/desktop/widget.py")
+sys.path.insert(0, str(adapter.resolve().parent))
 spec = importlib.util.spec_from_file_location("widget", adapter)
 widget = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(widget)

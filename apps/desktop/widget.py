@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Linux desktop adapter for the local Bandana Sync widget."""
+import io
 import json
 import os
 import sys
@@ -22,9 +23,9 @@ except (ValueError, ImportError):
 
 PACKAGES = Path(__file__).resolve().parents[2] / "packages"
 CARD_STYLE = b"""
-#surface { background: #0c0d10; padding: 14px; }
+#surface { background: #14161a; }
 #card { background-image: linear-gradient(135deg, #24272c, #14161a 60%);
-        border: 1px solid #37393d; border-radius: 30px; padding: 20px; }
+        padding: 14px; }
 #card label { color: #f8f8fb; }
 #accent { background: #aeeaff; }
 #card #title { font-size: 23px; font-weight: bold; }
@@ -56,13 +57,13 @@ def status_card():
     state = Gtk.Label(label="Без з’єднання" if idle else "Стан недоступний")
     state.set_name("state")
     card.pack_start(state, False, False, 0)
-    detail = Gtk.Label(label="Парування поки недоступне. Мікрофон вимкнено.")
+    detail = Gtk.Label(label="Відскануйте QR-код на iPhone у тій самій Wi-Fi мережі.")
     detail.set_name("detail")
     detail.set_line_wrap(True)
     detail.set_max_width_chars(32)
     detail.set_justify(Gtk.Justification.CENTER)
     card.pack_start(detail, False, False, 0)
-    return surface, state
+    return surface, card, orb, state, detail
 
 
 class Desktop(Gtk.Application):
@@ -71,6 +72,7 @@ class Desktop(Gtk.Application):
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.add_main_option("background", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              "Start in the notification area", None)
+        self.pairing = None
         self.indicator = None
         self.window = None
 
@@ -111,6 +113,8 @@ class Desktop(Gtk.Application):
             self.window = self.state_label = self.pin = None
 
     def exit_widget(self):
+        if self.pairing:
+            self.pairing.stop("revoked")
         self.hide_window()
         self.quit()
 
@@ -123,10 +127,12 @@ class Desktop(Gtk.Application):
         self.window.connect("delete-event", self.close_window)
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.window.add(layout)
-        card, self.state_label = status_card()
-        layout.pack_start(card, True, True, 0)
+        surface, card, self.art, self.state_label, self.detail = status_card()
+        layout.pack_start(surface, True, True, 0)
+        self.actions = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        card.pack_start(self.actions, False, False, 0)
         controls = Gtk.ButtonBox(spacing=8, border_width=6)
-        layout.pack_end(controls, False, False, 0)
+        card.pack_end(controls, False, False, 0)
         self.pin = Gtk.ToggleButton.new_with_mnemonic("_Поверх вікон")
         self.pin.set_sensitive("X11" in type(Gdk.Display.get_default()).__name__)
         if not self.pin.get_sensitive():
@@ -137,6 +143,74 @@ class Desktop(Gtk.Application):
         close.connect("clicked", lambda *_: self.window.close())
         controls.add(close)
         self.window.show_all()
+        self.render_pairing()
+
+    def start_pairing(self):
+        try:
+            from pairing import Pairing
+            import qrcode
+            from gi.repository import GdkPixbuf
+            config_dir = Path(GLib.get_user_config_dir()) / "bandana-sync"
+            config = json.loads((config_dir / "pairing.json").read_text())
+            self.pairing = Pairing(config, self.render_pairing)
+            image = qrcode.QRCode(box_size=4, border=4)
+            image.add_data(self.pairing.origin + "/#" + self.pairing.token)
+            output = io.BytesIO()
+            image.make_image().save(output, format="PNG")
+            loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+            loader.write(output.getvalue())
+            loader.close()
+            self.qr = loader.get_pixbuf()
+            self.render_pairing()
+        except (ImportError, OSError, ValueError, TypeError, KeyError, GLib.Error):
+            if self.pairing:
+                self.pairing.stop("revoked")
+            self.detail.set_text("QR недоступний. Перевірте налаштування HTTPS, адресу мережі та доступність порту.")
+
+    def render_pairing(self):
+        link = self.pairing
+        phase = link.phase if link else "idle"
+        if not self.window:
+            if phase == "pending":
+                self.activate()
+            return
+        if phase == "connected" and self.state_label.get_text() == "Підключено":
+            self.detail.set_text(f"Телефон на зв’язку · {link.rtt} мс")
+            return
+        for child in self.actions.get_children():
+            child.destroy()
+
+        def action(label, callback):
+            button = Gtk.Button.new_with_label(label)
+            button.connect("clicked", lambda *_: callback())
+            self.actions.add(button)
+
+        if phase == "invite":
+            self.art.set_from_pixbuf(self.qr)
+        else:
+            self.qr = None
+            self.art.set_from_file(str(PACKAGES / "widget/mic.svg"))
+        if phase in ("invite", "pending", "connecting", "connected"):
+            if phase == "invite":
+                title, detail = "Запрошення", "QR діє 2 хвилини. Відкрийте його камерою iPhone у тій самій мережі."
+            elif phase == "pending":
+                title, detail = "Підтвердити підключення?", f"Звірте код {link.code} з кодом на телефоні."
+                action("Підтвердити", link.approve)
+            elif phase == "connecting":
+                title, detail = "З’єднання…", "Очікування відповіді телефону."
+            else:
+                title, detail = "Підключено", f"Телефон на зв’язку · {link.rtt} мс"
+            label = {"pending": "Відхилити", "connected": "Від’єднати"}.get(phase, "Скасувати")
+            action(label, lambda: link.stop("denied" if phase == "pending" else "revoked"))
+        else:
+            title = "Без з’єднання"
+            detail = {"expired": "Час запрошення минув.", "denied": "Запит відхилено.",
+                      "disconnected": "Телефон від’єднався.", "revoked": "Сеанс завершено."}.get(
+                          phase, "Підключіть iPhone через ту саму Wi-Fi мережу.")
+            action("Показати QR-код", self.start_pairing)
+        self.state_label.set_text(title)
+        self.detail.set_text(detail)
+        self.actions.show_all()
 
     def close_window(self, window, event):
         self.exit_widget()

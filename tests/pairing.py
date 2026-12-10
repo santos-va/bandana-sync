@@ -1,0 +1,147 @@
+"""Decode the native QR and exercise the real HTTPS/WebSocket mobile page in WebKit."""
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+config_home = tempfile.TemporaryDirectory()
+os.environ["XDG_CONFIG_HOME"] = config_home.name
+
+import gi
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gio, GLib, WebKit2
+from PIL import Image
+import zxingcpp
+
+adapter = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("apps/desktop/widget.py")
+sys.path.insert(0, str(adapter.resolve().parent))
+import widget
+
+
+def until(predicate, description):
+    limit = time.monotonic() + 8
+    while not predicate():
+        if time.monotonic() >= limit:
+            raise AssertionError(description)
+        GLib.MainContext.default().iteration(False)
+        time.sleep(0.003)
+
+
+def script(view, code):
+    results = []
+    view.evaluate_javascript(code, -1, None, None, None,
+                             lambda v, r: results.append(v.evaluate_javascript_finish(r).to_string()))
+    until(lambda: results, "JavaScript callback")
+    return results[0]
+
+
+def tap(app, text):
+    next(b for b in app.actions.get_children() if b.get_label() == text).clicked()
+
+
+def scan(app):
+    tap(app, "Показати QR-код")
+    assert app.pairing and app.pairing.phase == "invite", app.detail.get_text()
+    ok, raw = app.art.get_pixbuf().save_to_bufferv("png", [], [])
+    assert ok
+    return zxingcpp.read_barcode(Image.open(io.BytesIO(raw))).text
+
+
+def request(url, cert):
+    ctx = WebKit2.WebContext.new_ephemeral()
+    ctx.allow_tls_certificate_for_host(cert, "127.0.0.1")
+    view = WebKit2.WebView(web_context=ctx)
+    view.load_uri(url)
+    until(lambda: not view.is_loading(), "TLS onboarding page")
+    assert script(view, "document.querySelector('#action')?.hidden") == "false"
+    script(view, "document.querySelector('#action').click(); true")
+    return view
+
+
+def mobile(view):
+    return script(view, "document.getElementById('status').textContent")
+
+
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)
+    # Override only this test process's config path.
+    assert GLib.get_user_config_dir() == config_home.name
+    config_dir = Path(config_home.name) / "bandana-sync"
+    config_dir.mkdir()
+    certfile, keyfile = root / "cert.pem", root / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-out", certfile, "-keyout", keyfile], check=True, stderr=subprocess.DEVNULL)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    (config_dir / "pairing.json").write_text(json.dumps({
+        "address": "127.0.0.1", "port": port, "certificate": str(certfile), "key": str(keyfile)}))
+    cert = Gio.TlsCertificate.new_from_file(str(certfile))
+    app = widget.Desktop()
+    app.set_application_id(None)
+    app.register(None)
+    app.activate()
+    try:
+        # Verify the GTK card touches all four edges at different allocations.
+        for width, height in [(360, 385), (485, 510)]:
+            app.window.resize(width, height)
+            until(lambda: app.window.get_child().get_allocated_width() == width, "resize")
+            card = app.actions.get_parent()
+            assert card.translate_coordinates(app.window.get_child(), 0, 0) == (0, 0)
+            assert card.get_allocated_width() == width
+            assert card.get_allocated_height() == app.window.get_child().get_allocated_height()
+
+        url = scan(app)
+        first = request(url, cert)
+        until(lambda: app.pairing.phase == "pending", "request")
+        assert app.pairing.code in mobile(first)
+        replay = request(url, cert)
+        until(lambda: "новий QR" in mobile(replay), "single-use invitation")
+        assert app.pairing.phase == "pending"
+        tap(app, "Підтвердити")
+        until(lambda: app.state_label.get_text() == "Підключено", "desktop RTT")
+        until(lambda: "Підключено" in mobile(first), "phone RTT")
+        assert app.pairing.rtt >= 0
+        tap(app, "Від’єднати")
+        until(lambda: "відкликано" in mobile(first), "revoked")
+
+        second = request(scan(app), cert)
+        until(lambda: app.pairing.phase == "pending", "new invitation")
+        tap(app, "Відхилити")
+        until(lambda: "відхилено" in mobile(second), "denied")
+        third = request(scan(app), cert)
+        until(lambda: app.pairing.phase == "pending", "pending expiry")
+        app.pairing.clock = lambda: app.pairing.deadline
+        tap(app, "Підтвердити")
+        assert app.pairing.phase == "expired"
+        until(lambda: "минув" in mobile(third), "expired at approval boundary")
+        scan(app)
+        app.pairing.clock = lambda: app.pairing.deadline
+        app.pairing.tick()
+        assert app.pairing.phase == "expired"
+
+        fourth = request(scan(app), cert)
+        until(lambda: app.pairing.phase == "pending", "reconnect request")
+        tap(app, "Підтвердити")
+        until(lambda: "Підключено" in mobile(fourth), "reconnected")
+        script(fourth, "document.querySelector('#action').click(); true")
+        until(lambda: app.pairing.phase == "disconnected", "peer disconnected")
+        stalled = request(scan(app), cert)
+        until(lambda: app.pairing.phase == "pending", "stalled peer request")
+        # Never dispatch the mobile echo between approval and the simulated timeout.
+        tap(app, "Підтвердити")
+        app.pairing.clock = lambda: app.pairing.sent + 12
+        app.pairing.tick()
+        assert app.pairing.phase == "disconnected"
+        until(lambda: "новий QR" in mobile(stalled), "unresponsive peer")
+        print("PASS native frame, QR decode, TLS/WSS, code match, approval, two-sided RTT,"
+              " replay, revoke, deny, expiry, fresh-QR reconnect, peer disconnect and heartbeat timeout")
+    finally:
+        app.exit_widget()
