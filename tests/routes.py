@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from contextlib import ExitStack
+from unittest.mock import patch
 
 from gi.repository import GLib
 
@@ -57,6 +58,24 @@ def props(name, media):
 
 
 if sys.argv[1:] != ["--probe"]:
+    # Replay successive graph snapshots without opening a host audio stream.
+    def playback(serial, state, binary="ChatGPT"):
+        return {"id": serial, "type": "PipeWire:Interface:Node",
+                "info": {"state": state, "props": {"object.serial": serial,
+                         "media.class": "Stream/Output/Audio", "application.process.binary": binary}}}
+
+    routes = AudioRoutes(lambda data: None, lambda: None)
+    with patch("audio_routes.subprocess.Popen") as spawn, patch("audio_routes.os.set_blocking"), \
+            patch("audio_routes.GLib.unix_fd_add_full", return_value=0):
+        spawn.return_value.poll.return_value = None
+        routes.apply([playback(10, "idle"), playback(20, "running", "Other")])
+        assert routes.serial == "10"
+        routes.apply([playback(10, "idle"), playback(20, "running", "Other"), playback(30, "running")])
+        assert routes.serial == "30", "return tap retained idle playback"
+        routes.apply([playback(10, "running"), playback(30, "running")])
+        assert routes.serial == "30" and spawn.call_count == 2
+        routes.close()
+    print("PASS running playback selection, application scope and stable active serial")
     level = ReturnLevel()
     quiet = wave(900).tobytes()
     for _ in range(50):

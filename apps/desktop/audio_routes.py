@@ -80,10 +80,18 @@ class AudioRoutes:
             return props.get(key, clients.get(props.get("client.id"), {}).get(key))
 
         # Select a playback stream, never the default sink, a microphone, or a monitor.
-        streams = [str(p["object.serial"]) for p in nodes.values()
-                   if owner(p, "application.process.binary") == self.app
-                   and p.get("media.class") == "Stream/Output/Audio"]
-        serial = self.serial if self.serial in streams else next(iter(streams), None)
+        streams = []
+        running = []
+        for obj in graph:
+            p = nodes.get(obj["id"])
+            if (p and owner(p, "application.process.binary") == self.app
+                    and p.get("media.class") == "Stream/Output/Audio"):
+                serial = str(p["object.serial"])
+                streams.append(serial)
+                if obj["info"].get("state") == "running":
+                    running.append(serial)
+        candidates = running or streams
+        serial = self.serial if self.serial in candidates else next(iter(candidates), None)
         if serial != self.serial or (self.recorder and self.recorder.poll() is not None):
             self.stop_recorder()
             if serial:

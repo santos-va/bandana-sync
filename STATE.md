@@ -9,3 +9,5 @@
 - Dev11 (a72365e) is installed per user. Owner reported weak return level and early microphone meter saturation on dev10. Quiet return PCM now receives bounded gain, both meters use the same -48 to 0 dBFS scale, and mobile controls use outlined colored icons. Synthetic levels and packaged duplex passed. Live loudness and the physical iPhone output route remain open. See the [level audit](docs/journal/2026-12-10-duplex.md#return-level-and-meter-audit).
 
 - Latest physical dev11 report: the same directional meter appeared to react to both speakers, and playback remained at the upper receiver. The source of the cross-response is unknown. Next session starts with the [duplex handoff and isolation checks](docs/wiki/duplex-handoff.md). Owner requested documentation before further fixes.
+
+- Dev12 is installed per user. Fixed reproducible retention of an idle playback stream when the approved program has a running alternative. Both screens passed isolated directional meter checks. See the [dev12 evidence](docs/journal/2026-12-10-duplex.md#multiple-playback-streams). Physical attribution and iPhone loudspeaker acceptance remain open.

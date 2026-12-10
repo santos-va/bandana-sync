@@ -44,6 +44,13 @@ def script(view, code):
     return results[0]
 
 
+def rendered_directions(view, app):
+    mobile = script(view, """[meter, pcMeter].map(element =>
+        new DOMMatrix(getComputedStyle(element).transform).a > 0).join(',')""")
+    desktop = tuple(bar.get_value() > 0 for bar in app.bars)
+    return tuple(value == "true" for value in mobile.split(",")), desktop
+
+
 def tap(app, text):
     next(b for b in app.actions.get_children() if (b.get_label() == text or b.get_accessible().get_name() == text)).clicked()
 
@@ -183,6 +190,8 @@ with tempfile.TemporaryDirectory() as work:
         assert script(first, "meter.style.transform") != "scaleX(0)"
         # Input frames alone must never fill the reverse meter or the speaker.
         assert app.pairing.pc_level == 0 and not app.pairing.listening
+        until(lambda: rendered_directions(first, app) == ((True, False), (True, False)),
+              "phone-only levels on WebKit and GTK")
         script(first, "speakerButton.click(); true")
         until(lambda: app.pairing.listening, "independent phone speaker")
         assert app.pairing.player is not None
@@ -197,6 +206,8 @@ with tempfile.TemporaryDirectory() as work:
                 getComputedStyle(b, '::after').content === 'none' &&
                 getComputedStyle(glyph.parentNode).filter.includes('drop-shadow');
         })""") == "true"
+        until(lambda: rendered_directions(first, app) == ((True, True), (True, True)),
+              "simultaneous levels on WebKit and GTK")
         assert app.bars[1].get_value() == app.pairing.pc_level
         assert script(first, "playbackReady && !returnPlayer.paused && returnPlayer.srcObject === returnStream.stream && capture.node.numberOfOutputs === 0") == "true"
         script(first, "window.renderTrack = returnStream.stream.getAudioTracks()[0]; true")
@@ -204,6 +215,10 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: app.pairing.player is None, "manual stop")
         assert script(first, "testTrack.readyState") == "ended"
         assert app.pairing.listening and script(first, "output.state") == "running"
+        app.pairing.pc_packet(array('h', [3000, -3000] * 480).tobytes())
+        app.pairing.update_meters(True)
+        until(lambda: rendered_directions(first, app) == ((False, True), (False, True)),
+              "return-only levels after microphone stop on WebKit and GTK")
         script(first, "speakerButton.click(); true")
         until(lambda: not app.pairing.listening, "independent speaker stop")
         assert script(first, "renderTrack.readyState === 'ended' && !returnPlayer") == "true"

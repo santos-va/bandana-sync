@@ -32,3 +32,7 @@ The disabled legacy widget unit pointed to the existing per-user directory `~/.l
 ## Handoff verification
 
 Inspected the dev11 source, legacy source locations and one live GTK and PipeWire snapshot. The hosted Wiki setting was enabled but its Git remote returned repository not found. Use the [repository wiki index](index.md). No runtime change or new physical acceptance occurred during this documentation step.
+
+## Follow-up on playback stream selection
+
+See the [multiple-stream investigation](../journal/2026-12-10-duplex.md#multiple-playback-streams) for the Linux selection change and isolated checks. Resume physical steps 2–4 with the tested build and a connected handset. Record both directions on each screen and the heard output with capture on and off.
