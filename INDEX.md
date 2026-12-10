@@ -6,5 +6,6 @@
 - [Roadmap](docs/ROADMAP.md)
 - [First Connection task](docs/tasks/FIRST-CONNECTION.md)
 - [Knowledge index](docs/wiki/index.md)
-
-Development branch: feature/first-connection. Inspect its actual tree before relying on implementation paths.
+- [Linux desktop guide and module contracts](apps/desktop/README.md)
+- [Original HTML prototype](prototypes/Bandana-Sync.html)
+- [BS-001 Stage A verification](docs/journal/2026-12-10-first-connection.md)

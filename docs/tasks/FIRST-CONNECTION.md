@@ -1,6 +1,6 @@
 # BS-001 — First Connection
 
-Status: planned / partial core implementation on feature/first-connection.
+Status: Stage A built and exercised on Ubuntu. Owner visual acceptance and independent review remain pending. See the [verification journal](../journal/2026-12-10-first-connection.md). Stages B and C remain open.
 
 ## Stage A: desktop widget
 Inspect local Ubuntu environment and existing widget/autostart without modifying it. Preserve owner HTML if available; otherwise report missing source rather than reconstructing it as original. Reuse shared visual design and core. Evaluate Tauri 2 and actual platform prerequisites. Implement standalone compact window, optional always-on-top, explicit close, disconnected state and accessible controls. No fake telemetry. Build and launch locally; record actual results. Only after owner-visible verification, disable identified old autostart entry with reversible backup; do not uninstall unrelated software.

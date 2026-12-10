@@ -1,10 +1,7 @@
 # Current state
 
-- Milestone: First Connection (v0.1.0, planned).
-- Main: product README and roadmap; governance documents added in this change.
-- Development branch: feature/first-connection. Last observed implementation: packages/core/session.mjs (initial state model, untested); apps/desktop/README.md (specification).
-- Original HTML prototype exists as an owner-provided attachment; not verified in GitHub.
-- Desktop widget, QR service, transport, installers and multi-device runtime are not verified implemented.
-- Active claims: none recorded.
-- Blocker: local Ubuntu access and physical phone testing not available in the prior chat.
-- Next: inspect both branches, reconcile governance into feature branch, preserve prototype, implement and test standalone desktop shell. See docs/tasks/FIRST-CONNECTION.md.
+- BS-001 Stage A: Linux standalone widget built and launched on Ubuntu 26.04.1. Original source preserved. See the [desktop guide](apps/desktop/README.md) and [verification journal](docs/journal/2026-12-10-first-connection.md).
+- Branch feature/first-connection contains the reconciled main governance and Stage A implementation e3576c3. Shared core and view are independent of the Linux adapter. The widget opens disconnected.
+- Legacy widget and autostart preserved. Owner visual acceptance and independent PR review pending.
+- Active claims: none after this session. [BS-001](https://github.com/santos-va/bandana-sync/issues/1) remains open.
+- Next: trusted HTTPS onboarding, expiring one-use invitations, approval, revocation and live transport. Two-device verification is outstanding. Voice and other platforms follow the [roadmap](docs/ROADMAP.md).
