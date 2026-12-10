@@ -1,6 +1,6 @@
 # BS-001 — First Connection
 
-Status: Stage A built and exercised on Ubuntu. Owner confirmed viewing the first preview and authorized legacy tray retirement. The lightweight replacement and default login entry were exercised locally. A fresh-login check and independent review remain pending. See the [verification journal](../journal/2026-12-10-first-connection.md). Stages B and C remain open.
+Status: Stage A built and exercised on Ubuntu. Owner confirmed viewing the first preview and authorized legacy tray retirement. The lightweight replacement and default login entry were exercised locally. A fresh-login check and independent review remain pending. See the [verification journal](../journal/2026-12-10-first-connection.md). Stage B is implemented and locally exercised, with physical iPhone acceptance pending. See the [pairing verification](../journal/2026-12-10-pairing.md). Stage C remains open.
 
 ## Stage A: desktop widget
 Inspect local Ubuntu environment and existing widget/autostart without modifying it. Preserve owner HTML if available; otherwise report missing source rather than reconstructing it as original. Reuse shared visual design and core. Evaluate Tauri 2 and actual platform prerequisites. Implement standalone compact window, optional always-on-top, explicit close, disconnected state and accessible controls. No fake telemetry. Build and launch locally; record actual results. Only after owner-visible verification, disable identified old autostart entry with reversible backup; do not uninstall unrelated software.

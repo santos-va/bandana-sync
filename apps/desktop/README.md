@@ -1,6 +1,6 @@
 # Linux desktop widget
 
-Bandana Sync opens a native GTK card with the original dark panel, blue accent and microphone orb. The static orb and status label show the disconnected state. Pairing is unavailable in this build.
+Bandana Sync opens a native GTK card with the original dark panel, blue accent and microphone orb. The card fills the client frame. Show QR starts a single status-only phone pairing session.
 
 ## Run and build
 
@@ -19,15 +19,29 @@ Choose Show or Hide in the tray to open the card or release its window. Close an
 
 To turn off future login startup, disable Bandana Sync in your desktop startup settings or create a same-named entry under the user's XDG configuration directory, autostart/bandana-sync.desktop, with Hidden=true. Re-enable it in startup settings or remove the disable override to inherit the packaged default.
 
+## Pair a phone
+
+Configure the host before requesting an invitation. Place pairing.json in the user's XDG configuration directory under bandana-sync. Supply an IPv4 address assigned to the computer's LAN interface, a free TCP port reachable by the phone, and absolute paths to a TLS server certificate and its private key. The certificate must cover that IP address and chain to a CA already trusted by the phone. Keep private keys and workstation configuration outside the repository. Example with documentation-only values:
+
+```json
+{"address":"192.0.2.10","port":8746,"certificate":"/path/to/server.pem","key":"/path/to/private-key.pem"}
+```
+
+Open the widget and choose Show QR. On the same LAN, scan with the phone camera, open the HTTPS page and request connection. Match the six-digit codes and approve on the computer. Both screens display connection status and measured round-trip time after a successful challenge and echo. Deny, revoke or close to end the session. A new connection requires a fresh scan. Use a valid, trusted certificate if the phone reports a TLS warning. If the page cannot open, check the selected interface and port reachability from the phone.
+
 ## Module contracts
 
-- widget.py owns the GTK application, indicator, window and keyboard actions. Login startup initializes the tray only. Opening the card loads the shared local initial state and artwork. An unreadable or invalid state file displays an unavailable label. GTK redraws on demand. The desktop runtime has no browser engine, polling loop, transport or capture API.
+- widget.py owns the GTK application, indicator, window and keyboard actions. Login startup initializes the tray only. Opening the card loads the shared local initial state and artwork. The desktop owns approval and revocation. An active invitation shows a scannable QR. A configuration, bind or certificate-load failure is reported in the card. The default login state starts no listener or heartbeat timer.
 - packages/core/initial-state.json supplies the initial session data to both the Linux card and session.mjs. The portable reducer's transition(state, event, now) computes state without platform I/O. Invalid events return the existing state. The caller supplies expiration events. Pending approval expires at the invitation deadline. An approved request still needs transport readiness.
 - packages/widget holds the portable browser view, styles and shared SVG. The browser imports the core reducer's initial state. The desktop shares its data and artwork and uses native window controls. Authentication, per-device capabilities and routing belong to subsequent milestones.
+- pairing.py uses libsoup 3 on the GTK event loop. Show QR binds HTTPS to the configured interface and port. The fragment carries a random 256-bit invitation. The mobile page removes the fragment from history and sends it over the origin-checked bandana.status.v1 WebSocket on request. The first valid claim consumes it. The 120-second deadline also applies to pending approval. Each active socket has its own confirmation code. Only the GTK adapter can approve. The host sends timed random challenges, accepts matching echoes and reports elapsed milliseconds. Disconnect, denial, revoke, timeout or quit releases the listener and credentials. This version supports one ephemeral peer and the status capability.
+- apps/mobile/pair.html is served from memory with no-store and no-referrer headers. It displays the verification code, returns heartbeat echoes and shows the measured result or a termination message. It requests no device permissions and stores no persistent pairing data.
 - build.py takes an output path and requires dpkg-deb. It packages an explicit runtime file list, launcher and XDG entries and propagates build failures. The system-wide autostart file is a Debian conffile. There are no maintainer scripts to alter existing users' settings or start processes during installation.
 
 ## Verification and rollback
 
 Run node --test tests/session.test.mjs and /usr/bin/python3 tests/desktop.py from the repository root. The latter requires a graphical desktop and xprop for the X11 stacking check. Supply an extracted widget.py path to exercise the packaged assets. The test reports unavailable tray or pin checks individually.
+
+For the end-to-end test run /usr/bin/python3 tests/pairing.py. It requires a graphical desktop, openssl, the runtime dependencies, python3-zxing-cpp and gir1.2-webkit2-4.1. It creates temporary certificates and configuration, decodes the rendered QR, and exercises the mobile page via HTTPS and WSS. Supply a packaged widget.py path to test the extracted build. See the [pairing journal](../../docs/journal/2026-12-10-pairing.md).
 
 To revert the workstation migration, exit the new widget, disable its login entry, restore the saved legacy launcher and enable the saved legacy user unit. A private local rollback script records the workstation-specific paths. See the [verification journal](../../docs/journal/2026-12-10-first-connection.md).
