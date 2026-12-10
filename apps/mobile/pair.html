@@ -10,18 +10,22 @@ header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:cen
 .channels,.direction,#action,#clipboard{display:flex;align-items:center}.channels{margin-left:auto;gap:4px;justify-content:flex-end;flex-wrap:wrap}.channels img{width:16px;height:16px}
 button{color:inherit;min-height:44px;min-width:44px;background:transparent;border:1px solid #59616c;border-radius:9px;padding:8px;cursor:pointer}
 button:focus-visible{outline:2px solid #aeeaff}.channels button{position:relative;display:grid;place-items:center;opacity:.5}.channels [data-local]{opacity:.85}
-.channels>button::after{content:'';position:absolute;bottom:7px;width:4px;height:4px;border-radius:50%;background:#828991}.channels [data-local]::after{background:#ffb260}.channels [aria-pressed=true]{opacity:1}.channels [aria-pressed=true]::after{background:#62d99b}
+/* The mask paints the icon strokes. The wrapper outlines both stroke edges. */
+.channels .icon-outline{display:grid;filter:drop-shadow(.45px 0 0 white) drop-shadow(-.45px 0 0 white) drop-shadow(0 .45px 0 white) drop-shadow(0 -.45px 0 white)}
+.channels .glyph{width:20px;height:20px;background:var(--ink,#68717c);mask:var(--shape) center/contain no-repeat}
+#mic{--shape:url(/icons/mic.svg)}#speaker{--shape:url(/icons/volume-2.svg)}#send-out{--shape:url(/icons/clipboard.svg)}
+.channels [data-local]{--ink:#ffae52}.channels [aria-pressed=true]{--ink:#48ce89;opacity:1}
 #action{justify-self:center;gap:7px;padding:8px 13px}#action img{width:22px}#action img:nth-child(2){width:29px}#action[data-live=true] img:nth-child(2){filter:brightness(0) saturate(100%) invert(80%) sepia(43%) saturate(586%) hue-rotate(91deg) drop-shadow(0 0 3px #62d99b)}
 #status,.signal,#clip-status{margin:0;font-size:14px;color:#c6cbd3;line-height:1.4}#status{text-align:center;font-variant-numeric:tabular-nums}#status[data-live=true]::before{content:'●';color:#62d99b;margin-right:6px}
 .signal:empty,.signal:empty+#speaker-state:empty{display:none}.tracks{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px 12px}.direction{gap:4px}.direction img{width:14px;height:14px}
 .ribbon{height:4px;border-radius:4px;background:#69717d;overflow:hidden}.ribbon>div{height:100%;background:#ff8049;transform:scaleX(0);transition:transform 55ms linear}
 #clipboard{gap:4px;flex-wrap:wrap}#clip-status:empty{display:none}#clipboard button{opacity:1}#clipboard img{width:16px;height:16px}
 @media(prefers-reduced-motion:reduce){.ribbon>div{transition:none}}
-#send-out{touch-action:manipulation;position:relative}#send-out::after{content:'';position:absolute;bottom:6px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--dot,transparent)}
-#send-out[data-result=initial]{--dot:#bd92ff}#send-out[data-result=sent]{--dot:#62d99b}#send-out[data-result=pulled]{--dot:#ffda69}
+#send-out{touch-action:manipulation}
+#send-out[data-result=initial]{--ink:#ba84ff}#send-out[data-result=sent]{--ink:#48ce89}#send-out[data-result=pulled]{--ink:#ffd052}
 #clip-status.quiet{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style>
-<main><header><h1>Bandana Sync</h1><div class="channels"><button id="mic" aria-label="Мікрофон" title="Мікрофон" disabled><img src="/icons/mic.svg" alt="" width="20" height="20"></button><button id="speaker" aria-label="Динамік" title="Динамік" disabled><img src="/icons/volume-2.svg" alt="" width="20" height="20"></button><section id="clipboard" hidden><button id="send-out" aria-label="Буфер: один дотик — на комп’ютер, два — з комп’ютера" title="Буфер: один дотик — на комп’ютер, два — з комп’ютера"><img src="/icons/clipboard.svg" alt="" width="20" height="20"></button></section></div></header>
+<main><header><h1>Bandana Sync</h1><div class="channels"><button id="mic" aria-label="Мікрофон" title="Мікрофон" disabled><span aria-hidden="true" class="icon-outline"><span class="glyph"></span></span></button><button id="speaker" aria-label="Динамік" title="Динамік" disabled><span aria-hidden="true" class="icon-outline"><span class="glyph"></span></span></button><section id="clipboard" hidden><button id="send-out" aria-label="Буфер: один дотик — на комп’ютер, два — з комп’ютера" title="Буфер: один дотик — на комп’ютер, два — з комп’ютера"><span aria-hidden="true" class="icon-outline"><span class="glyph"></span></span></button></section></div></header>
 <button id="action" aria-label="Підключити мікрофон і динамік" title="Підключити мікрофон і динамік" hidden><img src="/icons/smartphone.svg" alt=""><img src="/icons/arrow-right.svg" alt=""><img src="/icons/monitor.svg" alt=""></button>
 <p role="status" id="status">Відскануйте QR-код</p>
 <div class="tracks"><div class="direction" aria-label="З пристрою на комп’ютер"><img src="/icons/smartphone.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/monitor.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="level"></div></div><div class="direction" aria-label="З комп’ютера на пристрій"><img src="/icons/monitor.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/smartphone.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="pc-level"></div></div></div>

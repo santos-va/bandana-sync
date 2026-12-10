@@ -14,7 +14,7 @@ from contextlib import ExitStack
 from gi.repository import GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/desktop"))
-from audio_routes import AudioRoutes, MIC_PROPS
+from audio_routes import AudioRoutes, MIC_PROPS, ReturnLevel, amplitude
 
 
 def graph():
@@ -57,6 +57,18 @@ def props(name, media):
 
 
 if sys.argv[1:] != ["--probe"]:
+    level = ReturnLevel()
+    quiet = wave(900).tobytes()
+    for _ in range(50):
+        boosted = level.process(quiet)
+    ratio = max(array("h", boosted)) / max(array("h", quiet))
+    assert 3.9 <= ratio <= 4 and amplitude(boosted) > amplitude(quiet)
+    full = array("h", [-32768, 32767] * 480).tobytes()
+    assert level.process(full) == full
+    assert level.process(bytes(1920)) == bytes(1920)
+    assert amplitude(array("h", [80] * 960).tobytes()) == 0
+    assert 0 < amplitude(quiet) < amplitude(full)
+    print(f"PASS quiet return gain {20 * math.log10(ratio):.1f} dB, full-scale transient and silence")
     # Use a private socket, session bus and policy state; suppress hardware discovery.
     with tempfile.TemporaryDirectory() as runtime:
         config = Path(runtime) / "config/wireplumber/wireplumber.conf.d"

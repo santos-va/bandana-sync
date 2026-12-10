@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 import time
 
-from audio_routes import APP, AudioRoutes, MIC_PROPS, amplitude
+from audio_routes import APP, AudioRoutes, MIC_PROPS, ReturnLevel, amplitude
 
 import gi
 gi.require_version("Soup", "3.0")
@@ -40,6 +40,7 @@ class Pairing:
         self.routes = None
         self.return_allowed = self.listening = False
         self.in_flight = 0
+        self.return_level = ReturnLevel()
         self.mic_level = self.pc_level = self.pc_seen = self.meter_sent = 0
         self.player = None
         self.voice_allowed = False
@@ -184,6 +185,7 @@ class Pairing:
         if self.phase != "connected" or not self.peer or not self.return_allowed:
             return
         self.pc_seen = self.clock()
+        data = self.return_level.process(data)
         self.pc_level = amplitude(data)
         self.update_meters()
         if self.listening and self.in_flight < 8:

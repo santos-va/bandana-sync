@@ -17,7 +17,26 @@ MIC_PROPS = ("{ media.class=Audio/Source node.name=" + MIC +
 def amplitude(data):
     samples = array("h", data)
     rms = math.sqrt(sum(x * x for x in samples) / max(1, len(samples))) / 32768
-    return min(1.0, math.sqrt(rms) * 2.8)
+    # Meter scale shared with the mobile microphone: -48 to 0 dBFS.
+    return max(0.0, min(1.0, 1 + 20 * math.log10(max(rms, 1e-10)) / 48))
+
+
+class ReturnLevel:
+    """Lift quiet application playback while preserving silence and peak headroom."""
+    def __init__(self):
+        self.gain = 1.0
+
+    def process(self, data):
+        values = array("h", data)
+        peak = max(map(abs, values), default=0)
+        if not peak:
+            return data
+        # Never reduce an existing full-level signal. Add at most 12 dB.
+        safe_gain = max(1.0, 29000 / peak)
+        target = min(4.0, safe_gain) if peak >= 128 else 1.0
+        alpha = -math.expm1(-len(values) / (24000 * .20))
+        self.gain = min(safe_gain, self.gain + (target - self.gain) * alpha)
+        return array("h", (round(x * self.gain) for x in values)).tobytes()
 
 
 class AudioRoutes:

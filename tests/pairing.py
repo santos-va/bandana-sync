@@ -191,6 +191,12 @@ with tempfile.TemporaryDirectory() as work:
         app.pairing.update_meters(True)
         until(lambda: script(first, "pcMeter.style.transform !== 'scaleX(0)'") == "true",
               "separate computer meter")
+        assert script(first, """[mic, speakerButton, sendButton].every(b => {
+            const glyph = b.querySelector('.glyph');
+            return glyph && getComputedStyle(glyph).maskImage.includes('/icons/') &&
+                getComputedStyle(b, '::after').content === 'none' &&
+                getComputedStyle(glyph.parentNode).filter.includes('drop-shadow');
+        })""") == "true"
         assert app.bars[1].get_value() == app.pairing.pc_level
         assert script(first, "playbackReady && !returnPlayer.paused && returnPlayer.srcObject === returnStream.stream && capture.node.numberOfOutputs === 0") == "true"
         script(first, "window.renderTrack = returnStream.stream.getAudioTracks()[0]; true")

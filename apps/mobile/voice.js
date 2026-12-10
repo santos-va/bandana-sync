@@ -74,7 +74,7 @@ async function prepareVoice() {
     active.source.connect(active.node);
     active.node.port.onmessage = ({data}) => {
       if (capture !== active) return;
-      paintLevel(meter, Math.sqrt(data.rms) * 2.8, 145, 28);
+      paintLevel(meter, 1 + 20 * Math.log10(Math.max(data.rms, 1e-10)) / 48, 145, 28);
       if (data.pcm && active.ready && socket.readyState === WebSocket.OPEN) {
         if (socket.bufferedAmount < 16384) socket.send(data.pcm);
       }
