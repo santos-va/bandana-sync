@@ -11,3 +11,5 @@
 - Latest physical dev11 report: the same directional meter appeared to react to both speakers, and playback remained at the upper receiver. The source of the cross-response is unknown. Next session starts with the [duplex handoff and isolation checks](docs/wiki/duplex-handoff.md). Owner requested documentation before further fixes.
 
 - Dev12 is installed per user. Fixed reproducible retention of an idle playback stream when the approved program has a running alternative. Both screens passed isolated directional meter checks. See the [dev12 evidence](docs/journal/2026-12-10-duplex.md#multiple-playback-streams). Physical attribution and iPhone loudspeaker acceptance remain open.
+
+- Dev13 mobile assets installed per user for the next fresh QR. Automatic authorized return remains available; tapping the speaker uses the original 1.0.2 direct player, and manual stop is separate. Packaged WebKit and isolated routing passed. Owner reports silence on the preceding configuration. Physical loudness and route are pending. [Original player evidence](docs/journal/2026-12-10-duplex.md#original-local-speaker-activation).

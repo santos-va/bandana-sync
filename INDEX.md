@@ -14,3 +14,4 @@
 - [BS-001 phone voice and visual verification](docs/journal/2026-12-10-voice.md)
 - [Device audio, one-tap connection, compact controls, clipboard gestures, return audio and level audits and isolation tests](docs/journal/2026-12-10-duplex.md)
 - [Running playback selection and two-screen meter checks](docs/journal/2026-12-10-duplex.md#multiple-playback-streams)
+- [Original local speaker activation and dev13 comparison](docs/journal/2026-12-10-duplex.md#original-local-speaker-activation)

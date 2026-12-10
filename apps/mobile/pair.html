@@ -30,6 +30,7 @@ button:focus-visible{outline:2px solid #aeeaff}.channels button{position:relativ
 <p role="status" id="status">Відскануйте QR-код</p>
 <div class="tracks"><div class="direction" aria-label="З пристрою на комп’ютер"><img src="/icons/smartphone.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/monitor.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="level"></div></div><div class="direction" aria-label="З комп’ютера на пристрій"><img src="/icons/monitor.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/smartphone.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="pc-level"></div></div></div>
 <p id="voice-state" role="status" class="signal"></p><p id="speaker-state" role="status" class="signal"></p>
+<button id="playback" hidden>Відновити звук</button>
 <small id="clip-status" role="status"></small></main>
 <script src="/clipboard.js"></script><script src="/speaker.js"></script>
 <script src="/voice.js"></script>
@@ -63,7 +64,6 @@ button.onclick = () => {
     if (data instanceof ArrayBuffer) { receiveSound(data); return; }
     const message = JSON.parse(data);
     if ('pcLevel' in message) paintLevel(pcMeter, message.pcLevel, 187, 265);
-    if (message.speaker === 'on' && output) speakerButton.setAttribute('aria-pressed','true');
     if (message.clipStatus || typeof message.clipText === "string") receiveClip(message);
     if (message.audio) audioReply(message.audio);
     if (message.confirm) {

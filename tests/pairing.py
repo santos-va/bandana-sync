@@ -180,7 +180,7 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: "не надав" in script(first, "voiceState.textContent"), "permission denied")
         assert app.pairing.player is None
         until(lambda: app.pairing.listening, "speaker starts despite denied microphone")
-        script(first, "speakerButton.click(); true")
+        script(first, "playbackButton.click(); true")
         until(lambda: not app.pairing.listening, "manual speaker off")
         assert script(first, "document.querySelector('dialog') === null") == "true"
         script(first, SYNTHETIC_MIC)
@@ -192,7 +192,7 @@ with tempfile.TemporaryDirectory() as work:
         assert app.pairing.pc_level == 0 and not app.pairing.listening
         until(lambda: rendered_directions(first, app) == ((True, False), (True, False)),
               "phone-only levels on WebKit and GTK")
-        script(first, "speakerButton.click(); true")
+        script(first, "playbackButton.click(); true")
         until(lambda: app.pairing.listening, "independent phone speaker")
         assert app.pairing.player is not None
         app.pairing.pc_packet(array('h', [3000, -3000] * 480).tobytes())
@@ -211,6 +211,21 @@ with tempfile.TemporaryDirectory() as work:
         assert app.bars[1].get_value() == app.pairing.pc_level
         assert script(first, "playbackReady && !returnPlayer.paused && returnPlayer.srcObject === returnStream.stream && capture.node.numberOfOutputs === 0") == "true"
         script(first, "window.renderTrack = returnStream.stream.getAudioTracks()[0]; true")
+        script(first, """speakerButton.click(); true""")
+        until(lambda: script(first, "directOutput && playbackReady && output !== capture.context") == "true",
+              "tap-created direct speaker context")
+        assert script(first, "renderTrack.readyState === 'ended' && !returnPlayer") == "true"
+        script(first, """window.directContext = output;
+            const connect = AudioNode.prototype.connect;
+            AudioNode.prototype.connect = function(target, ...args) {
+                if (this instanceof AudioBufferSourceNode && target === directContext.destination)
+                    window.directSamples = Array.from(this.buffer.getChannelData(0).slice(0, 2));
+                return connect.call(this, target, ...args);
+            }; true""")
+        until(lambda: app.pairing.listening, "return requested on direct speaker")
+        app.pairing.pc_packet(array('h', [3000, -3000] * 480).tobytes())
+        until(lambda: script(first, "window.directSamples?.[0] > 0 && directSamples[1] < 0") == "true",
+              "received PCM connected to direct hardware destination")
         script(first, "mic.click(); true")
         until(lambda: app.pairing.player is None, "manual stop")
         assert script(first, "testTrack.readyState") == "ended"
@@ -220,6 +235,9 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: rendered_directions(first, app) == ((False, True), (False, True)),
               "return-only levels after microphone stop on WebKit and GTK")
         script(first, "speakerButton.click(); true")
+        until(lambda: script(first, "directContext.state === 'closed' && !directOutput && playbackReady && !returnPlayer.paused") == "true",
+              "switch back to automatic playback")
+        script(first, "playbackButton.click(); true")
         until(lambda: not app.pairing.listening, "independent speaker stop")
         assert script(first, "renderTrack.readyState === 'ended' && !returnPlayer") == "true"
         script(first, "mic.click(); true")

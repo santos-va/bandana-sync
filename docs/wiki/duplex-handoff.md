@@ -36,3 +36,5 @@ Inspected the dev11 source, legacy source locations and one live GTK and PipeWir
 ## Follow-up on playback stream selection
 
 See the [multiple-stream investigation](../journal/2026-12-10-duplex.md#multiple-playback-streams) for the Linux selection change and isolated checks. Resume physical steps 2–4 with the tested build and a connected handset. Record both directions on each screen and the heard output with capture on and off.
+
+Dev13 provides an on-handset comparison of automatic and original tap-created playback. Scan a fresh QR, keep capture and volume fixed, and listen before and after pressing the speaker icon. Record each audible output and level separately. See [the verified original player and dev13 tests](../journal/2026-12-10-duplex.md#original-local-speaker-activation).
