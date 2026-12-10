@@ -1,4 +1,5 @@
 """Decode the native QR and exercise the real HTTPS/WebSocket mobile page in WebKit."""
+from array import array
 import io
 import json
 import os
@@ -56,6 +57,7 @@ def request(url, cert):
     ctx = WebKit2.WebContext.new_ephemeral()
     ctx.allow_tls_certificate_for_host(cert, "127.0.0.1")
     view = WebKit2.WebView(web_context=ctx)
+    view.get_settings().set_media_playback_requires_user_gesture(False)
     view.load_uri(url)
     until(lambda: not view.is_loading(), "TLS onboarding page")
     assert script(view, "document.querySelector('#action')?.hidden") == "false"
@@ -109,6 +111,39 @@ with tempfile.TemporaryDirectory() as work:
         until(lambda: app.state_label.get_text() == "Підключено", "desktop RTT")
         until(lambda: "Підключено" in mobile(first), "phone RTT")
         assert app.pairing.rtt >= 0
+        # Inspect the real worklet and binary socket output with a silent playback double.
+        output = root / "pcm"
+        player = root / "pw-cat"
+        player.write_text("#!/bin/sh\nexec cat > " + str(output) + "\n")
+        player.chmod(0o755)
+        os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+        script(first, """navigator.mediaDevices.getUserMedia = async () => {
+            throw new DOMException('Denied', 'NotAllowedError');
+        }; mic.click(); true""")
+        until(lambda: "не надав" in script(first, "voiceState.textContent"), "permission denied")
+        assert app.pairing.player is None
+        script(first, """navigator.mediaDevices.getUserMedia = async () => {
+            const ctx = capture.context, tone = ctx.createOscillator();
+            tone.frequency.value = 600;
+            const gain = ctx.createGain(); gain.gain.value = 0.1;
+            const dest = ctx.createMediaStreamDestination();
+            tone.connect(gain).connect(dest); tone.start();
+            window.testTrack = dest.stream.getAudioTracks()[0];
+            return dest.stream;
+        }; mic.click(); true""")
+        until(lambda: output.exists() and output.stat().st_size >= 8192, "browser audio PCM")
+        assert max(array('h', output.read_bytes()[:8192])) > 500
+        assert script(first, "meter.style.transform") != "scaleX(0)"
+        script(first, "mic.click(); true")
+        until(lambda: app.pairing.player is None, "manual stop")
+        assert script(first, "testTrack.readyState") == "ended"
+        script(first, "mic.click(); true")
+        until(lambda: app.pairing.player is not None, "second audio start")
+        app.pairing.audio_seen -= 61
+        app.pairing.tick()
+        until(lambda: script(first, "testTrack.readyState") == "ended", "idle cutoff")
+        print("PASS denied capture, synthetic Web Audio -> worklet -> WSS -> playback stdin,"
+              " real meter, manual stop and 60 s host cutoff")
         tap(app, "Від’єднати")
         until(lambda: "відкликано" in mobile(first), "revoked")
 

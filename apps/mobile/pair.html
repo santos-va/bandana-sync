@@ -2,10 +2,23 @@
 <html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bandana Sync</title>
 <style>
-:root{color-scheme:dark;font:17px system-ui;color:#f8f8fb;background:#14161a}body{max-width:28rem;margin:10vh auto;padding:1.5rem}h1{border-top:3px solid #aeeaff;padding-top:.6rem}strong{font-variant-numeric:tabular-nums}button{font:inherit;border:1px solid #747a84;border-radius:.75rem;padding:.7rem 1rem}
+:root{color-scheme:dark;font:16px system-ui;color:#fafafa;background:#111317}
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:clamp(16px,5vw,36px)}
+main{width:min(100%,26rem);padding:clamp(20px,6vw,32px);border:1px solid #383b42;border-radius:26px;background:linear-gradient(145deg,#272a30,#16181c 68%)}
+h1{font-size:clamp(24px,6vw,32px);letter-spacing:-.04em;margin:0}h1:before{content:'';display:block;width:34px;height:3px;background:#aeeaff;margin-bottom:8px;transform:skewX(-25deg)}
+#status,#voice-state{line-height:1.45;font-variant-numeric:tabular-nums}#voice-state{color:#c6cbd3;min-height:1.45em;font-size:14px}
+.ribbon{height:5px;margin:42px 0 16px;border-radius:5px;background:#c8cbd1;overflow:hidden}
+#level{height:100%;background:#ff8049;transform:scaleX(0);transform-origin:center;transition:transform 55ms linear}
+button{width:100%;min-height:46px;font:inherit;border:1px solid #555a64;border-radius:12px;padding:10px;background:#22262c;color:inherit;margin:4px 0}
+#mic{background:#aeeaff;color:#11171b;border-color:transparent;font-weight:650}#mic[aria-pressed=true]{background:#ffad86}
+button:focus-visible{outline:2px solid #aeeaff;outline-offset:3px}@media(prefers-reduced-motion:reduce){#level{transition:none}}
 </style>
-<h1>Bandana Sync</h1><p role="status" id="status">Відкрийте новий QR-код із віджета.</p>
-<button id="action" hidden>Запросити підключення</button>
+<main><h1>Bandana Sync</h1><p role="status" id="status">Відкрийте новий QR-код із віджета.</p>
+<div class="ribbon" aria-hidden="true"><div id="level"></div></div>
+<p id="voice-state" role="status"></p>
+<button id="mic" aria-pressed="false" hidden>Увімкнути мікрофон</button>
+<button id="action" hidden>Запросити підключення</button></main>
+<script src="/voice.js"></script>
 <script>
 const statusLine = document.querySelector('#status'), button = document.querySelector('#action');
 let token = location.hash.slice(1), socket, watchdog;
@@ -17,19 +30,21 @@ if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
 function resetTimer(delay = 15000) {
   clearTimeout(watchdog);
   watchdog = setTimeout(() => {
+    enableVoice(false);
     statusLine.textContent = 'Немає відповіді. Відскануйте новий QR-код.';
     socket.close();
   }, delay);
 }
 button.onclick = () => {
-  if (socket) { socket.close(); return; }
+  if (socket) { enableVoice(false); socket.close(); return; }
   socket = new WebSocket('wss://' + location.host + '/status', 'bandana.status.v1');
   button.textContent = 'Від’єднатися';
   statusLine.textContent = 'Встановлення захищеного зв’язку…';
   resetTimer();
-  socket.onopen = () => { socket.send(JSON.stringify({invite:token})); token = ''; };
+  socket.onopen = () => { socket.send(JSON.stringify({invite:token, voice:'pcm16.v1'})); token = ''; };
   socket.onmessage = ({data}) => {
     const message = JSON.parse(data);
+    if (message.audio) audioReply(message.audio);
     if (message.confirm) {
       resetTimer(121000);
       statusLine.textContent = 'Звірте код ' + message.confirm + ' та підтвердьте на комп’ютері.';
@@ -37,10 +52,12 @@ button.onclick = () => {
     if (message.probe) { resetTimer(); socket.send(JSON.stringify({echo:message.probe})); }
     if (message.connected) {
       resetTimer();
+      enableVoice(message.voice === true);
       statusLine.textContent = 'Підключено до комп’ютера · ' + message.ms + ' мс';
     }
   };
   socket.onclose = ({reason}) => {
+    enableVoice(false);
     clearTimeout(watchdog);
     const labels = {denied:'Запит відхилено.', expired:'Час запрошення минув.', revoked:'Підключення відкликано.'};
     statusLine.textContent = (labels[reason] || 'Зв’язку немає.') + ' Для повтору відскануйте новий QR-код.';

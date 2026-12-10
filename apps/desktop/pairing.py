@@ -1,7 +1,9 @@
-"""One explicit status-only pairing over HTTPS and a versioned WebSocket."""
+"""One approved status and optional microphone session over HTTPS and a versioned WebSocket."""
 import hmac
 import ipaddress
 import json
+import os
+import subprocess
 from pathlib import Path
 import secrets
 import time
@@ -24,7 +26,12 @@ class Pairing:
         if not 1 <= port <= 65535:
             raise ValueError("Invalid port")
         self.origin = f"https://{address}:{port}"
-        self.page = PAGE.read_bytes()
+        self.assets = {"/": ("text/html; charset=utf-8", PAGE.read_bytes())}
+        for name in ("voice.js", "voice-worklet.js"):
+            self.assets["/" + name] = ("text/javascript", PAGE.with_name(name).read_bytes())
+        self.player = None
+        self.voice_allowed = False
+        self.audio_seen = 0
         cert = Gio.TlsCertificate.new_from_files(config["certificate"], config["key"])
         self.server = Soup.Server()
         self.server.set_tls_certificate(cert)
@@ -44,20 +51,21 @@ class Pairing:
         self.timer = GLib.timeout_add_seconds(1, self.tick)
 
     def http(self, server, message, path, query, data):
-        if path != "/" or message.get_method() != "GET":
+        if path not in self.assets or message.get_method() != "GET":
             message.set_status(404, None)
             return
         headers = message.get_response_headers()
         for name, value in {
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; "
+            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; "
             "style-src 'unsafe-inline'; connect-src " + self.origin.replace("https:", "wss:") +
             "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         }.items():
             headers.replace(name, value)
         message.set_status(200, None)
-        message.set_response("text/html; charset=utf-8", Soup.MemoryUse.COPY, self.page)
+        mime, data = self.assets[path]
+        message.set_response(mime, Soup.MemoryUse.COPY, data)
 
     def opened(self, server, message, path, ws, data):
         if path != "/status" or self.phase != "invite" or len(self.clients) >= 4:
@@ -69,7 +77,21 @@ class Pairing:
         ws.connect("closed", self.closed)
 
     def message(self, ws, kind, payload):
-        if ws not in self.clients or kind != Soup.WebsocketDataType.TEXT:
+        if ws not in self.clients:
+            return
+        if kind == Soup.WebsocketDataType.BINARY:
+            if self.phase == "connected" and ws == self.peer and self.player:
+                data = payload.get_data()
+                if 0 < len(data) <= 4096 and len(data) % 2 == 0:
+                    try:
+                        os.write(self.player.stdin.fileno(), data)
+                        self.audio_seen = self.clock()
+                    except BlockingIOError:
+                        pass  # Drop late audio instead of buffering it.
+                    except OSError:
+                        self.stop_audio("error")
+            return
+        if kind != Soup.WebsocketDataType.TEXT:
             return
         try:
             msg = json.loads(payload.get_data())
@@ -86,16 +108,55 @@ class Pairing:
                 ws.close(1008, "unavailable")
                 return
             self.token = ""
+            self.voice_allowed = msg.get("voice") == "pcm16.v1"
             self.peer = ws
             self.phase = "pending"
             self.code = f"{secrets.randbelow(1000000):06d}"
             ws.send_text(json.dumps({"confirm": self.code}))
             self.changed()
+        elif self.phase == "connected" and self.voice_allowed and "audio" in msg:
+            if msg["audio"] == "start" and not self.player:
+                self.start_audio(msg.get("rate"))
+            elif msg["audio"] == "stop" and self.player:
+                self.stop_audio("stopped")
         elif self.phase in ("connecting", "connected") and self.challenge and msg.get("echo") == self.challenge:
             self.rtt = round((self.clock() - self.sent) * 1000)
             self.challenge = None
             self.phase = "connected"
-            ws.send_text(json.dumps({"connected": True, "ms": self.rtt}))
+            ws.send_text(json.dumps({"connected": True, "ms": self.rtt, "voice": self.voice_allowed}))
+            self.changed()
+
+    def start_audio(self, rate):
+        if type(rate) is not int or rate not in (16000, 24000, 32000, 44100, 48000, 96000):
+            self.peer.send_text('{"audio":"error"}')
+            return
+        try:
+            self.player = subprocess.Popen(
+                ["pw-cat", "--playback", "--raw", "--rate", str(rate), "--format", "s16",
+                 "--channels", "1", "--latency", "80ms", "-P", "media.name=Bandana-Voice", "-"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                bufsize=0)
+            os.set_blocking(self.player.stdin.fileno(), False)
+        except OSError:
+            self.stop_audio("error")
+            return
+        self.audio_seen = self.clock()
+        self.peer.set_max_incoming_payload_size(4096)
+        self.peer.send_text('{"audio":"ready"}')
+        self.changed()
+
+    def stop_audio(self, reason=None):
+        if self.player:
+            self.player.stdin.close()
+            self.player.terminate()
+            try:
+                self.player.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                self.player.kill()
+                self.player.wait()
+            self.player = None
+        if reason and self.peer and self.peer.get_state() == Soup.WebsocketState.OPEN:
+            self.peer.send_text(json.dumps({"audio": reason}))
             self.changed()
 
     def approve(self):
@@ -120,6 +181,11 @@ class Pairing:
 
     def tick(self):
         now = self.clock()
+        if self.player:
+            if self.player.poll() is not None:
+                self.stop_audio("error")
+            elif now - self.audio_seen >= 60:
+                self.stop_audio("idle")
         for ws, start in list(self.clients.items()):
             if ws != self.peer and now - start >= 5 and ws.get_state() == Soup.WebsocketState.OPEN:
                 ws.close(1008, "timeout")
@@ -140,6 +206,7 @@ class Pairing:
         self.token = ""
         self.peer = None
         self.phase = reason
+        self.stop_audio()
         self.server.disconnect()
         for ws in list(self.clients):
             if ws.get_state() == Soup.WebsocketState.OPEN:

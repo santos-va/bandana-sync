@@ -13,7 +13,7 @@ import gi
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 try:
     gi.require_version("AyatanaAppIndicator3", "0.1")
@@ -46,8 +46,12 @@ def status_card():
     card.pack_start(accent, False, False, 0)
     title = Gtk.Label(label="Bandana Sync", xalign=0)
     title.set_name("title")
-    card.pack_start(title, False, False, 0)
-    orb = Gtk.Image.new_from_file(str(PACKAGES / "widget/mic.svg"))
+    heading = Gtk.Box(spacing=8)
+    heading.pack_start(title, True, True, 0)
+    icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(PACKAGES / "widget/mic.svg"), 18, 18, True)
+    heading.pack_end(Gtk.Image.new_from_pixbuf(icon), False, False, 0)
+    card.pack_start(heading, False, False, 0)
+    orb = Gtk.Image()
     card.pack_start(orb, True, True, 0)
     try:
         initial = json.loads((PACKAGES / "core/initial-state.json").read_text())
@@ -123,7 +127,7 @@ class Desktop(Gtk.Application):
             self.window.present()
             return
         self.window = Gtk.ApplicationWindow(application=self, title="Bandana Sync")
-        self.window.set_default_size(360, 385)
+        self.window.set_default_size(360, 255)
         self.window.connect("delete-event", self.close_window)
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.window.add(layout)
@@ -174,8 +178,12 @@ class Desktop(Gtk.Application):
             if phase == "pending":
                 self.activate()
             return
+        if phase == "connected":
+            connection = f"Телефон на зв’язку · {link.rtt} мс"
+            if link.player:
+                connection += " · Приймання голосу"
         if phase == "connected" and self.state_label.get_text() == "Підключено":
-            self.detail.set_text(f"Телефон на зв’язку · {link.rtt} мс")
+            self.detail.set_text(connection)
             return
         for child in self.actions.get_children():
             child.destroy()
@@ -189,17 +197,19 @@ class Desktop(Gtk.Application):
             self.art.set_from_pixbuf(self.qr)
         else:
             self.qr = None
-            self.art.set_from_file(str(PACKAGES / "widget/mic.svg"))
+            self.art.clear()
         if phase in ("invite", "pending", "connecting", "connected"):
             if phase == "invite":
                 title, detail = "Запрошення", "QR діє 2 хвилини. Відкрийте його камерою iPhone у тій самій мережі."
             elif phase == "pending":
                 title, detail = "Підтвердити підключення?", f"Звірте код {link.code} з кодом на телефоні."
+                if link.voice_allowed:
+                    detail += " Дозволити телефону передавати голос на динаміки?"
                 action("Підтвердити", link.approve)
             elif phase == "connecting":
                 title, detail = "З’єднання…", "Очікування відповіді телефону."
             else:
-                title, detail = "Підключено", f"Телефон на зв’язку · {link.rtt} мс"
+                title, detail = "Підключено", connection
             label = {"pending": "Відхилити", "connected": "Від’єднати"}.get(phase, "Скасувати")
             action(label, lambda: link.stop("denied" if phase == "pending" else "revoked"))
         else:
