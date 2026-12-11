@@ -15,7 +15,7 @@ from unittest.mock import patch
 from gi.repository import GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/desktop"))
-from audio_routes import AudioRoutes, MIC_PROPS, ReturnLevel, amplitude
+from audio_routes import AudioRoutes, InvitationOutput, MIC_PROPS, ReturnLevel, amplitude
 
 
 def graph():
@@ -162,3 +162,30 @@ with ExitStack() as stack, tempfile.TemporaryDirectory() as work:
         wait(lambda: sink.stat().st_size > size + 9600, "mic still live")
         assert len(captured) == count
         print(f"PASS isolated directions: phone input {mic_hz:.0f} Hz, application return {app_hz:.0f} Hz")
+
+    # Even an existing sink with no explicit priority must retain default status.
+    def original_default():
+        status = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"],
+                                capture_output=True, text=True)
+        return 'node.name = "lab_sink"' in status.stdout
+
+    wait(original_default, "original system output")
+    with ExitStack() as session:
+        output = InvitationOutput()
+        session.callback(output.close)
+        captured = bytearray()
+        monitor = AudioRoutes(captured.extend, lambda: None, output_name=output.name)
+        session.callback(monitor.close)
+        monitor.apply(graph())
+        playback = process(["pw-cat", "-p", *fmt, "--target", output.name, "-"],
+                           stdin=subprocess.PIPE)
+        threading.Thread(target=feed, args=(playback, wave(750)), daemon=True).start()
+        wait(lambda: len(captured) > 96000, "named output PCM")
+        assert abs(frequency(captured) - 750) <= 5
+        assert original_default(), "invitation displaced the existing output"
+        playback.terminate()
+        playback.wait(timeout=2)
+    wait(lambda: all((x.get("info") or {}).get("props", {}).get("node.name") != output.name
+                     for x in graph()), "invitation output cleanup")
+    assert original_default()
+    print("PASS Bandana Output creation, manual playback, default preservation and cleanup")

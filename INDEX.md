@@ -1,5 +1,6 @@
 # Project index
 
+- [QR-scoped Bandana Output and Linux verification](docs/journal/2026-12-11-bandana-output.md)
 - [Session preparation and adjacent documentation](docs/journal/2026-12-11-session-preparation.md)
 - [Start here for the next duplex audio session](docs/wiki/duplex-handoff.md)
 - [Agent rules](AGENTS.md)

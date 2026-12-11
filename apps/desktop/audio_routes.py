@@ -3,7 +3,9 @@ from array import array
 import json
 import math
 import os
+import secrets
 import subprocess
+import time
 
 from gi.repository import Gio, GLib
 
@@ -39,9 +41,44 @@ class ReturnLevel:
         return array("h", (round(x * self.gain) for x in values)).tobytes()
 
 
+class InvitationOutput:
+    """Own a manually selectable stereo sink for one invitation and its session."""
+    def __init__(self):
+        # A fresh name avoids inheriting a previous session's stored default.
+        self.name = "bandana_output_" + secrets.token_hex(8)
+        self.process = subprocess.Popen([
+            "setpriv", "--pdeathsig", "TERM", "pw-loopback", "-n", self.name + "_bridge",
+            "-c", "2", "-m", "[ FL FR ]", "-i",
+            f'media.class=Audio/Sink node.name={self.name} node.description="Bandana Output" '
+            'priority.session=-2147483648',
+            "-o", f"node.name={self.name}_unused node.autoconnect=false node.passive=true",
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 2
+            while self.process.poll() is None and time.monotonic() < deadline:
+                graph = json.loads(subprocess.check_output(["pw-dump"], timeout=1))
+                if any((obj.get("info") or {}).get("props", {}).get("node.name") == self.name
+                       for obj in graph):
+                    return
+                time.sleep(.025)
+            raise OSError("Bandana Output unavailable")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.close()
+            raise
+
+    def close(self):
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+
 class AudioRoutes:
-    def __init__(self, packet, mic_pid, app=APP):
+    def __init__(self, packet, mic_pid, app=APP, output_name=None):
         self.app = app
+        self.output_name = output_name
         self.packet = packet
         self.mic_pid = mic_pid
         self.closed = False
@@ -92,6 +129,12 @@ class AudioRoutes:
                     running.append(serial)
         candidates = running or streams
         serial = self.serial if self.serial in candidates else next(iter(candidates), None)
+        if self.output_name:
+            serial = next((str(p["object.serial"]) for p in nodes.values()
+                           if p.get("node.name") == self.output_name
+                           and p.get("media.class") == "Audio/Sink"), None)
+        if self.closed:
+            serial = None
         if serial != self.serial or (self.recorder and self.recorder.poll() is not None):
             self.stop_recorder()
             if serial:

@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 import time
 
-from audio_routes import APP, AudioRoutes, MIC_PROPS, ReturnLevel, amplitude
+from audio_routes import APP, AudioRoutes, InvitationOutput, MIC_PROPS, ReturnLevel, amplitude
 
 import gi
 gi.require_version("Soup", "3.0")
@@ -52,6 +52,11 @@ class Pairing:
         self.server.add_websocket_handler("/status", self.origin, [PROTOCOL], self.opened, None)
         self.server.listen(Gio.InetSocketAddress.new_from_string(address, port),
                            Soup.ServerListenOptions.HTTPS)
+        try:
+            self.output = InvitationOutput()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.output = None
+        self.use_output = self.output is not None
         self.token = secrets.token_urlsafe(32)
         self.deadline = clock() + TTL
         self.phase = "invite"
@@ -162,7 +167,8 @@ class Pairing:
             first = self.phase != "connected"
             self.phase = "connected"
             if self.return_allowed and not self.routes:
-                self.routes = AudioRoutes(self.pc_packet, lambda: self.player.pid if self.player else None, self.app_name)
+                self.routes = AudioRoutes(self.pc_packet, lambda: self.player.pid if self.player else None,
+                                          self.app_name, self.output.name if self.use_output else None)
                 self.routes.refresh()
             ws.send_text(json.dumps({"connected": True, "ms": self.rtt, "voice": self.voice_allowed, "speakerCap": self.return_allowed, "clipCap": self.clip_allowed}))
             if first and self.clip_allowed:
@@ -285,6 +291,9 @@ class Pairing:
             self.routes.close()
             self.routes = None
         self.stop_audio()
+        if self.output:
+            self.output.close()
+            self.output = None
         self.server.disconnect()
         for ws in list(self.clients):
             if ws.get_state() == Soup.WebsocketState.OPEN:

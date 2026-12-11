@@ -1,0 +1,3 @@
+# Linux routing checks
+
+[routes.py](routes.py) starts a private PipeWire server and policy manager, directs generated tones into known routes, and checks digital separation, stable selection and gain. Its invitation-output scenario checks the existing default, creates Bandana Output, explicitly routes a 750 Hz signal there, verifies the monitor frequency and verifies removal while preserving the original default. It requires the PipeWire utilities, WirePlumber, wpctl and util-linux. Test services and files use temporary storage. See the [module contract](../apps/desktop/README.md#bandana-output) and [wiki](../docs/wiki/index.md).

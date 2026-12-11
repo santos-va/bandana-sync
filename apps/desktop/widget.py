@@ -176,6 +176,8 @@ class Desktop(Gtk.Application):
         self.app_choice.get_accessible().set_name("Програма для обміну звуком")
         self.share_clip = Gtk.CheckButton.new_with_label("Обмін буфером під час сеансу")
         self.options.add(self.app_choice)
+        self.use_output = Gtk.CheckButton.new_with_label("Передавати звук із Bandana Output")
+        self.options.add(self.use_output)
         self.options.add(self.share_clip)
         self.app_choice.show()
         self.share_clip.show()
@@ -298,6 +300,8 @@ class Desktop(Gtk.Application):
         if phase in ("invite", "pending", "connecting", "connected"):
             if phase == "invite":
                 title, detail = "Запрошення", "QR діє 2 хвилини. Відскануйте камерою."
+                if not link.output:
+                    detail += " Bandana Output недоступний; можна передати звук вибраної програми."
             elif phase == "pending":
                 title, detail = "Підтвердити підключення?", f"Звірте код {link.code} з кодом на телефоні."
                 self.app_choice.remove_all()
@@ -313,14 +317,17 @@ class Desktop(Gtk.Application):
                 except (OSError, ValueError, subprocess.SubprocessError):
                     pass
                 self.app_choice.set_active(0)
+                self.use_output.set_visible(bool(link.output and link.return_allowed))
+                self.use_output.set_active(bool(link.output and link.return_allowed))
                 self.share_clip.set_visible(link.clip_requested)
                 self.share_clip.set_active(link.clip_requested)
                 if link.voice_allowed:
                     detail += " Дозволити вхід із мікрофона пристрою?"
                 if link.return_allowed:
-                    detail += " Дозволити індикатор і передачу звуку вибраної програми на пристрій?"
+                    detail += " Дозволити передачу звуку на пристрій?"
                 def approve():
                     link.app_name = self.app_choice.get_child().get_text().strip() or link.app_name
+                    link.use_output = self.use_output.get_active()
                     link.clip_allowed = link.clip_requested and self.share_clip.get_active()
                     link.approve()
                 action("Підтвердити", approve)

@@ -15,6 +15,8 @@ Use the [wiki index](index.md) for project navigation, the [desktop guide](../..
 
 ## Linux adapter
 
+For the invitation-owned output, approval choice, child lifecycle and dev14 dependencies see the [source-adjacent contract](../../apps/desktop/README.md#bandana-output).
+
 | Source and entry points | Inputs, outputs and side effects | Failure and evidence |
 | --- | --- | --- |
 | [widget.py](../../apps/desktop/widget.py) — Desktop.do_command_line, do_activate, start_pairing, render_pairing, share_text, offer_text, exit_widget | Owns GTK window/tray, QR display and approval UI. Reads per-user configuration and shared assets. Instantiates Pairing on invitation, applies chosen program and clipboard scope on approval. Renders two bars from mic_level and pc_level. Clipboard reads are asynchronous; incoming writes require confirmation. | Optional tray/pin depend on the desktop. QR/configuration errors produce a diagnostic; closing the session revokes the peer. See [GTK](../../tests/desktop.py) and [pairing](../../tests/pairing.py). |

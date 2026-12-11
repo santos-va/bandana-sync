@@ -2,6 +2,7 @@
 
 Canonical repository documentation, maintained here. The GitHub Wiki Git remote was unavailable on 2026-12-11.
 
+- [QR-scoped Bandana Output and Linux verification](../journal/2026-12-11-bandana-output.md)
 - [Session preparation and adjacent documentation](../journal/2026-12-11-session-preparation.md)
 - [Start here for the next duplex audio session](duplex-handoff.md)
 - [Product roadmap](../ROADMAP.md)
