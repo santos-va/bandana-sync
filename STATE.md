@@ -6,4 +6,7 @@
 
 **Physical result, December 11.** The owner reported silence and inactive handset indicators. The host showed a connected session. Its microphone meter moved; the application-return meter stayed at zero during a short sample. Speech timing was unverified, so the failing boundary remains unknown.
 
-**Next.** During a known application reply, correlate the selected playback stream with the host return meter, delivered audio and the handset indicators. Verify audibility and physical output on the handset. Keep microphone and return results separate.
+**Start the next session here.**
+1. Fetch origin, verify the product PR head and worktree, then open the [module audit](https://github.com/santos-va/bandana-sync/blob/c69824d1d1d7950074413a69d3758e1a8f3e9fc4/docs/journal/2026-12-11-module-audit.md) and its linked contracts. The packaged checks passed; the handset outcome remains open.
+2. For the audio investigation, confirm an approved peer, selected application and running playback streams. During one identifiable reply compare stream selection, host return level, delivery and the phone indicator. Collect levels and timing without recording the conversation.
+3. Record what each screen actually showed and what the owner heard. Choose the smallest change justified by the first failing boundary. For another owner request, use its scope and acceptance checks instead.
