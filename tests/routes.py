@@ -164,12 +164,12 @@ with ExitStack() as stack, tempfile.TemporaryDirectory() as work:
         print(f"PASS isolated directions: phone input {mic_hz:.0f} Hz, application return {app_hz:.0f} Hz")
 
     # Even an existing sink with no explicit priority must retain default status.
-    def original_default():
+    def is_default(name="lab_sink"):
         status = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"],
                                 capture_output=True, text=True)
-        return 'node.name = "lab_sink"' in status.stdout
+        return f'node.name = "{name}"' in status.stdout
 
-    wait(original_default, "original system output")
+    wait(is_default, "original system output")
     with ExitStack() as session:
         output = InvitationOutput()
         session.callback(output.close)
@@ -182,10 +182,14 @@ with ExitStack() as stack, tempfile.TemporaryDirectory() as work:
         threading.Thread(target=feed, args=(playback, wave(750)), daemon=True).start()
         wait(lambda: len(captured) > 96000, "named output PCM")
         assert abs(frequency(captured) - 750) <= 5
-        assert original_default(), "invitation displaced the existing output"
+        assert is_default(), "invitation displaced the existing output"
+        output_id = next(x["id"] for x in graph()
+                         if (x.get("info") or {}).get("props", {}).get("node.name") == output.name)
+        subprocess.run(["wpctl", "set-default", str(output_id)], check=True)
+        wait(lambda: is_default(output.name), "explicitly selected Bandana Output")
         playback.terminate()
         playback.wait(timeout=2)
     wait(lambda: all((x.get("info") or {}).get("props", {}).get("node.name") != output.name
                      for x in graph()), "invitation output cleanup")
-    assert original_default()
+    wait(is_default, "original output after selected sink removal")
     print("PASS Bandana Output creation, manual playback, default preservation and cleanup")

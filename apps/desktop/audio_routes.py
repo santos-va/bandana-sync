@@ -50,7 +50,7 @@ class InvitationOutput:
             "setpriv", "--pdeathsig", "TERM", "pw-loopback", "-n", self.name + "_bridge",
             "-c", "2", "-m", "[ FL FR ]", "-i",
             f'media.class=Audio/Sink node.name={self.name} node.description="Bandana Output" '
-            'priority.session=-2147483648',
+            'priority.session=-1',
             "-o", f"node.name={self.name}_unused node.autoconnect=false node.passive=true",
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
