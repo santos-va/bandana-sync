@@ -1,3 +1,4 @@
+// Exchange scoped text through the approved peer and browser clipboard gestures.
 const clipPanel = document.querySelector('#clipboard');
 const sendButton = document.querySelector('#send-out');
 const clipStatus = document.querySelector('#clip-status');

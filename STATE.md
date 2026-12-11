@@ -6,4 +6,6 @@
 
 **Physical result, December 11.** The owner reported silence and inactive handset indicators. The host showed a connected session. Its microphone meter moved; the application-return meter stayed at zero during a short sample. Speech timing was unverified, so the failing boundary remains unknown.
 
+The [module audit](docs/journal/2026-12-11-module-audit.md) maps the implemented boundaries and tests. Its packaged checks passed; physical return remains unresolved.
+
 **Next.** During a known application reply, correlate the selected playback stream with the host return meter, delivered audio and the handset indicators. Verify audibility and physical output on the handset. Keep microphone and return results separate.
