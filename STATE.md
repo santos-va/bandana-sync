@@ -1,10 +1,9 @@
 # Current state
 
-- Milestone: First Connection (v0.1.0, planned).
-- Main: product README and roadmap; governance documents added in this change.
-- Development branch: feature/first-connection. Last observed implementation: packages/core/session.mjs (initial state model, untested); apps/desktop/README.md (specification).
-- Original HTML prototype exists as an owner-provided attachment; not verified in GitHub.
-- Desktop widget, QR service, transport, installers and multi-device runtime are not verified implemented.
-- Active claims: none recorded.
-- Blocker: local Ubuntu access and physical phone testing not available in the prior chat.
-- Next: inspect both branches, reconcile governance into feature branch, preserve prototype, implement and test standalone desktop shell. See docs/tasks/FIRST-CONNECTION.md.
+**Milestone.** First Connection. Main carries the shared agent workflow. The Linux widget, portable session core, pairing and phone audio are on the First Connection feature branch. Check the [product PR](https://github.com/santos-va/bandana-sync/pull/2) for its current head and review status.
+
+**Last product decision.** Dev13 preserved automatic return playback and restored the original tap-activated phone player to investigate quiet receiver output. The packaged WebKit and isolated Linux routing tests passed. See the [implementation journal at the tested revision](https://github.com/santos-va/bandana-sync/blob/f64535cb07d2d0f617f7f9305b60f2b7b6a5fc4d/docs/journal/2026-12-10-duplex.md#original-local-speaker-activation).
+
+**Physical result, December 11.** The owner reported silence and inactive handset indicators. The host showed a connected session. Its microphone meter moved; the application-return meter stayed at zero during a short sample. Speech timing was unverified, so the failing boundary remains unknown.
+
+**Next.** During a known application reply, correlate the selected playback stream with the host return meter, delivered audio and the handset indicators. Verify audibility and physical output on the handset. Keep microphone and return results separate.
