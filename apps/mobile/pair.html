@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- Phone entry point: claim an invitation and dispatch approved channel events. -->
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bandana Sync</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;color:#fafafa;background:#111317}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100svh;display:grid;place-items:center;padding:clamp(12px,4vw,32px)}
+main{width:min(100%,26rem);padding:clamp(14px,5vw,25px);border:1px solid #383b42;border-radius:22px;background:linear-gradient(145deg,#272a30,#16181c 68%);display:grid;gap:12px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px}h1{font-size:clamp(18px,5vw,25px);letter-spacing:-.04em;margin:0}h1:before{content:'';display:block;width:27px;height:2px;background:#aeeaff;margin-bottom:5px}
+.channels,.direction,#action,#clipboard{display:flex;align-items:center}.channels{margin-left:auto;gap:4px;justify-content:flex-end;flex-wrap:wrap}.channels img{width:16px;height:16px}
+button{color:inherit;min-height:44px;min-width:44px;background:transparent;border:1px solid #59616c;border-radius:9px;padding:8px;cursor:pointer}
+button:focus-visible{outline:2px solid #aeeaff}.channels button{position:relative;display:grid;place-items:center;opacity:.5}.channels [data-local]{opacity:.85}
+/* The mask paints the icon strokes. The wrapper outlines both stroke edges. */
+.channels .icon-outline{display:grid;filter:drop-shadow(.45px 0 0 white) drop-shadow(-.45px 0 0 white) drop-shadow(0 .45px 0 white) drop-shadow(0 -.45px 0 white)}
+.channels .glyph{width:20px;height:20px;background:var(--ink,#68717c);mask:var(--shape) center/contain no-repeat}
+#mic{--shape:url(/icons/mic.svg)}#speaker{--shape:url(/icons/volume-2.svg)}#send-out{--shape:url(/icons/clipboard.svg)}
+.channels [data-local]{--ink:#ffae52}.channels [aria-pressed=true]{--ink:#48ce89;opacity:1}
+#action{justify-self:center;gap:7px;padding:8px 13px}#action img{width:22px}#action img:nth-child(2){width:29px}#action[data-live=true] img:nth-child(2){filter:brightness(0) saturate(100%) invert(80%) sepia(43%) saturate(586%) hue-rotate(91deg) drop-shadow(0 0 3px #62d99b)}
+#status,.signal,#clip-status{margin:0;font-size:14px;color:#c6cbd3;line-height:1.4}#status{text-align:center;font-variant-numeric:tabular-nums}#status[data-live=true]::before{content:'●';color:#62d99b;margin-right:6px}
+.signal:empty,.signal:empty+#speaker-state:empty{display:none}.tracks{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px 12px}.direction{gap:4px}.direction img{width:14px;height:14px}
+.ribbon{height:4px;border-radius:4px;background:#69717d;overflow:hidden}.ribbon>div{height:100%;background:#ff8049;transform:scaleX(0);transition:transform 55ms linear}
+#clipboard{gap:4px;flex-wrap:wrap}#clip-status:empty{display:none}#clipboard button{opacity:1}#clipboard img{width:16px;height:16px}
+@media(prefers-reduced-motion:reduce){.ribbon>div{transition:none}}
+#send-out{touch-action:manipulation}
+#send-out[data-result=initial]{--ink:#ba84ff}#send-out[data-result=sent]{--ink:#48ce89}#send-out[data-result=pulled]{--ink:#ffd052}
+#clip-status.quiet{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+<main><header><h1>Bandana Sync</h1><div class="channels"><button id="mic" aria-label="Мікрофон" title="Мікрофон" disabled><span aria-hidden="true" class="icon-outline"><span class="glyph"></span></span></button><button id="speaker" aria-label="Динамік" title="Динамік" disabled><span aria-hidden="true" class="icon-outline"><span class="glyph"></span></span></button><section id="clipboard" hidden><button id="send-out" aria-label="Буфер: один дотик — на комп’ютер, два — з комп’ютера" title="Буфер: один дотик — на комп’ютер, два — з комп’ютера"><span aria-hidden="true" class="icon-outline"><span class="glyph"></span></span></button></section></div></header>
+<button id="action" aria-label="Підключити мікрофон і динамік" title="Підключити мікрофон і динамік" hidden><img src="/icons/smartphone.svg" alt=""><img src="/icons/arrow-right.svg" alt=""><img src="/icons/monitor.svg" alt=""></button>
+<p role="status" id="status">Відскануйте QR-код</p>
+<div class="tracks"><div class="direction" aria-label="З пристрою на комп’ютер"><img src="/icons/smartphone.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/monitor.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="level"></div></div><div class="direction" aria-label="З комп’ютера на пристрій"><img src="/icons/monitor.svg" alt="" width="20" height="20"><img src="/icons/arrow-right.svg" alt="" width="20" height="20"><img src="/icons/smartphone.svg" alt="" width="20" height="20"></div><div class="ribbon"><div id="pc-level"></div></div></div>
+<p id="voice-state" role="status" class="signal"></p><p id="speaker-state" role="status" class="signal"></p>
+<button id="playback" hidden>Відновити звук</button>
+<small id="clip-status" role="status"></small></main>
+<script src="/clipboard.js"></script><script src="/speaker.js"></script>
+<script src="/voice.js"></script>
+<script>
+const statusLine = document.querySelector('#status'), button = document.querySelector('#action');
+let token = location.hash.slice(1), socket, watchdog;
+history.replaceState(null, '', location.pathname);
+if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
+  statusLine.textContent = 'Підключити мікрофон і динамік';
+  button.hidden = false;
+}
+function resetTimer(delay = 15000) {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => {
+    enableVoice(false); enableSpeaker(false);
+    statusLine.textContent = 'Немає відповіді. Відскануйте новий QR-код.';
+    socket.close();
+  }, delay);
+}
+button.onclick = () => {
+  if (socket) { enableVoice(false); enableSpeaker(false); socket.close(); return; }
+  socket = new WebSocket('wss://' + location.host + '/status', 'bandana.status.v1');
+  socket.binaryType = 'arraybuffer';
+  button.setAttribute('aria-label','Від’єднатися'); button.title = 'Від’єднатися';
+  prepareVoice();
+  prepareSpeaker();
+  statusLine.textContent = 'Встановлення захищеного зв’язку…';
+  resetTimer();
+  socket.onopen = () => { socket.send(JSON.stringify({invite:token, voice:'pcm16.v1', speaker:'app-pcm.v1', clip:'text.v1'})); token = ''; };
+  socket.onmessage = ({data}) => {
+    if (data instanceof ArrayBuffer) { receiveSound(data); return; }
+    const message = JSON.parse(data);
+    if ('pcLevel' in message) paintLevel(pcMeter, message.pcLevel, 187, 265);
+    if (message.clipStatus || typeof message.clipText === "string") receiveClip(message);
+    if (message.audio) audioReply(message.audio);
+    if (message.confirm) {
+      resetTimer(121000);
+      statusLine.textContent = 'Звірте код ' + message.confirm + ' та підтвердьте на комп’ютері.';
+    }
+    if (message.probe) { resetTimer(); socket.send(JSON.stringify({echo:message.probe})); }
+    if (message.connected) {
+      resetTimer();
+      clipPanel.hidden = !message.clipCap;
+      statusLine.dataset.live = "true";
+      enableVoice(message.voice === true);
+      enableSpeaker(message.speakerCap === true);
+      button.dataset.live = 'true';
+      statusLine.textContent = message.ms + ' мс';
+      statusLine.setAttribute('aria-label','Підключено · ' + statusLine.textContent);
+    }
+  };
+  socket.onclose = ({reason}) => {
+    enableVoice(false); enableSpeaker(false);
+    clearClipboardUI(); statusLine.dataset.live = 'false'; statusLine.removeAttribute('aria-label');
+    clearTimeout(watchdog);
+    const labels = {denied:'Запит відхилено.', expired:'Час запрошення минув.', revoked:'Підключення відкликано.'};
+    statusLine.textContent = (labels[reason] || 'Зв’язку немає.') + ' Для повтору відскануйте новий QR-код.';
+    button.hidden = true;
+  };
+};
+window.addEventListener('pagehide', () => socket?.close());
+</script></html>

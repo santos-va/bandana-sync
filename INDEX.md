@@ -1,12 +1,21 @@
 # Project index
 
+- [QR-scoped Bandana Output and Linux verification](docs/journal/2026-12-11-bandana-output.md)
+- [Session preparation and adjacent documentation](docs/journal/2026-12-11-session-preparation.md)
+- [Start here for the next duplex audio session](docs/wiki/duplex-handoff.md)
 - [Agent rules](AGENTS.md)
 - [Current state](STATE.md)
 - [Product overview](README.md)
 - [Roadmap](docs/ROADMAP.md)
 - [First Connection task](docs/tasks/FIRST-CONNECTION.md)
 - [Knowledge index](docs/wiki/index.md)
-- [Preparation and module documentation](docs/journal/2026-12-11-session-preparation.md)
+- [Linux desktop guide](apps/desktop/README.md)
+- [Module contracts](docs/wiki/module-contracts.md) and [audit evidence](docs/journal/2026-12-11-module-audit.md)
+- [Original HTML prototype](prototypes/Bandana-Sync.html)
+- [BS-001 widget verification, resource measurements and login migration](docs/journal/2026-12-10-first-connection.md)
+- [BS-001 QR pairing verification](docs/journal/2026-12-10-pairing.md)
+- [BS-001 phone voice and visual verification](docs/journal/2026-12-10-voice.md)
+- [Device audio, one-tap connection, compact controls, clipboard gestures, return audio and level audits and isolation tests](docs/journal/2026-12-10-duplex.md)
+- [Running playback selection and two-screen meter checks](docs/journal/2026-12-10-duplex.md#multiple-playback-streams)
+- [Original local speaker activation and dev13 comparison](docs/journal/2026-12-10-duplex.md#original-local-speaker-activation)
 - [Shared agent workflow reconciliation](docs/journal/2026-12-11-agent-workflow.md)
-
-Development branch: feature/first-connection. Inspect its actual tree before relying on implementation paths.
